@@ -73,3 +73,11 @@ create table if not exists validacao.execucao_prints (
   atualizado_em timestamptz not null default now(),
   primary key (execucao_id, passo_id)
 );
+
+-- Jornada extraordinária: sem passo a passo fixo; quem valida monta a sequência de
+-- textos e prints (blocos) na ordem que precisar.
+alter table validacao.jornadas add column if not exists extraordinaria boolean not null default false;
+
+-- Rascunho dos blocos da jornada extraordinária: [{ id, tipo: 'texto' | 'print', texto }].
+-- O print de cada bloco fica em execucao_prints com passo_id = id do bloco.
+alter table validacao.execucoes add column if not exists blocos jsonb;

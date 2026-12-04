@@ -6,7 +6,7 @@ const newId = () => crypto.randomUUID()
 
 const emptyPasso = () => ({ id: newId(), titulo: '', hint: '' })
 
-const emptyDraft = () => ({ id: null, nome: '', descricao: '', passos: [emptyPasso()] })
+const emptyDraft = () => ({ id: null, nome: '', descricao: '', extraordinaria: false, passos: [emptyPasso()] })
 
 function validate(draft, jornadas) {
   const errors = {}
@@ -19,7 +19,9 @@ function validate(draft, jornadas) {
   if (!draft.descricao.trim()) {
     errors.descricao = 'Campo obrigatório.'
   }
-  if (draft.passos.length === 0) {
+  if (draft.extraordinaria) {
+    // Sem passos: quem valida monta os registros.
+  } else if (draft.passos.length === 0) {
     errors.passos = 'Adicione pelo menos um passo.'
   } else if (draft.passos.some((p) => !p.titulo.trim())) {
     errors.passos = 'Todo passo precisa de um título.'
@@ -78,7 +80,7 @@ export default function Configuracoes() {
     const found = validate(draft, jornadas)
     setErrors(found)
     if (Object.keys(found).length > 0) {
-      const semTitulo = draft.passos.find((p) => !p.titulo.trim())
+      const semTitulo = !draft.extraordinaria && draft.passos.find((p) => !p.titulo.trim())
       if (semTitulo) setExpandedPassoId(semTitulo.id)
       return
     }
@@ -86,7 +88,10 @@ export default function Configuracoes() {
     const dados = {
       nome: draft.nome.trim(),
       descricao: draft.descricao,
-      passos: draft.passos.map((p) => ({ ...p, titulo: p.titulo.trim(), hint: p.hint.trim() })),
+      extraordinaria: draft.extraordinaria,
+      passos: draft.extraordinaria
+        ? []
+        : draft.passos.map((p) => ({ ...p, titulo: p.titulo.trim(), hint: p.hint.trim() })),
     }
     setSaving(true)
     try {
@@ -142,7 +147,9 @@ export default function Configuracoes() {
                 <div>
                   <strong>{j.nome}</strong>
                   <span className="muted">
-                    {j.passos.length} {j.passos.length === 1 ? 'passo' : 'passos'}
+                    {j.extraordinaria
+                      ? 'Extraordinária'
+                      : `${j.passos.length} ${j.passos.length === 1 ? 'passo' : 'passos'}`}
                   </span>
                 </div>
                 <div className="row-actions">
@@ -189,50 +196,74 @@ export default function Configuracoes() {
           </div>
 
           <div className="form-section">
-            <h3>Passo a Passo</h3>
-            <ol className="passo-list">
-              {draft.passos.map((passo, i) => {
-                const expanded = expandedPassoId === passo.id
-                const bodyId = `passo-body-${passo.id}`
-                return (
-                  <li key={passo.id} className={`passo-item${expanded ? ' expanded' : ''}`}>
-                    <div className="passo-header">
-                      <button type="button" className="passo-toggle" onClick={() => togglePasso(passo.id)}
-                        aria-expanded={expanded} aria-controls={bodyId}>
-                        <span className="passo-num">{i + 1}</span>
-                        <span className={`passo-label${passo.titulo.trim() ? '' : ' muted'}`}>
-                          {passo.titulo.trim() || 'Sem título'}
-                        </span>
-                        <span className="passo-chevron" aria-hidden="true">▾</span>
-                      </button>
-                      <div className="passo-actions">
-                        <button type="button" className="icon-btn" onClick={() => movePasso(i, -1)}
-                          disabled={i === 0} aria-label={`Mover passo ${i + 1} para cima`}>↑</button>
-                        <button type="button" className="icon-btn" onClick={() => movePasso(i, 1)}
-                          disabled={i === draft.passos.length - 1} aria-label={`Mover passo ${i + 1} para baixo`}>↓</button>
-                        <button type="button" className="icon-btn"
-                          onClick={() => updatePassos((passos) => passos.filter((p) => p.id !== passo.id))}
-                          aria-label={`Remover passo ${i + 1}`}>×</button>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={draft.extraordinaria}
+                onChange={(e) => {
+                  const extraordinaria = e.target.checked
+                  setDraft((d) => ({
+                    ...d,
+                    extraordinaria,
+                    passos: !extraordinaria && d.passos.length === 0 ? [emptyPasso()] : d.passos,
+                  }))
+                }}
+              />
+              <span>
+                <strong>Jornada extraordinária</strong>
+                <span className="muted">
+                  Sem passo a passo fixo: quem valida adiciona textos e prints conforme precisar, na ordem que quiser.
+                </span>
+              </span>
+            </label>
+          </div>
+
+          {!draft.extraordinaria && (
+            <div className="form-section">
+              <h3>Passo a Passo</h3>
+              <ol className="passo-list">
+                {draft.passos.map((passo, i) => {
+                  const expanded = expandedPassoId === passo.id
+                  const bodyId = `passo-body-${passo.id}`
+                  return (
+                    <li key={passo.id} className={`passo-item${expanded ? ' expanded' : ''}`}>
+                      <div className="passo-header">
+                        <button type="button" className="passo-toggle" onClick={() => togglePasso(passo.id)}
+                          aria-expanded={expanded} aria-controls={bodyId}>
+                          <span className="passo-num">{i + 1}</span>
+                          <span className={`passo-label${passo.titulo.trim() ? '' : ' muted'}`}>
+                            {passo.titulo.trim() || 'Sem título'}
+                          </span>
+                          <span className="passo-chevron" aria-hidden="true">▾</span>
+                        </button>
+                        <div className="passo-actions">
+                          <button type="button" className="icon-btn" onClick={() => movePasso(i, -1)}
+                            disabled={i === 0} aria-label={`Mover passo ${i + 1} para cima`}>↑</button>
+                          <button type="button" className="icon-btn" onClick={() => movePasso(i, 1)}
+                            disabled={i === draft.passos.length - 1} aria-label={`Mover passo ${i + 1} para baixo`}>↓</button>
+                          <button type="button" className="icon-btn"
+                            onClick={() => updatePassos((passos) => passos.filter((p) => p.id !== passo.id))}
+                            aria-label={`Remover passo ${i + 1}`}>×</button>
+                        </div>
                       </div>
-                    </div>
-                    {expanded && (
-                      <div id={bodyId} className="passo-fields">
-                        <input
-                          className="passo-titulo"
-                          value={passo.titulo}
-                          onChange={(e) => updatePasso(passo.id, 'titulo', e.target.value)}
-                          placeholder="Título do passo"
-                          aria-label={`Título do passo ${i + 1}`}
-                          autoFocus={addedPassoIdRef.current === passo.id}
-                        />
-                        <textarea
-                          rows={3}
-                          value={passo.hint}
-                          onChange={(e) => updatePasso(passo.id, 'hint', e.target.value)}
-                          placeholder="Hint (descrição do passo)"
-                          aria-label={`Hint do passo ${i + 1}`}
-                        />
-                      </div>
+                      {expanded && (
+                        <div id={bodyId} className="passo-fields">
+                          <input
+                            className="passo-titulo"
+                            value={passo.titulo}
+                            onChange={(e) => updatePasso(passo.id, 'titulo', e.target.value)}
+                            placeholder="Título do passo"
+                            aria-label={`Título do passo ${i + 1}`}
+                            autoFocus={addedPassoIdRef.current === passo.id}
+                          />
+                          <textarea
+                            rows={3}
+                            value={passo.hint}
+                            onChange={(e) => updatePasso(passo.id, 'hint', e.target.value)}
+                            placeholder="Hint (descrição do passo)"
+                            aria-label={`Hint do passo ${i + 1}`}
+                          />
+                        </div>
                     )}
                   </li>
                 )
@@ -245,6 +276,7 @@ export default function Configuracoes() {
               </button>
             </div>
           </div>
+          )}
 
           <div className="form-actions">
             <button type="submit" className="primary-btn" disabled={saving}>

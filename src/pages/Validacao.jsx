@@ -105,23 +105,54 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
   const [hintsAbertos, setHintsAbertos] = useState({})
   const [carregandoPrints, setCarregandoPrints] = useState(true)
   const [enviando, setEnviando] = useState({}) // passoId -> true enquanto salva/remove
+  // Jornada extraordinária: blocos de texto e print, na ordem do documento.
+  const [blocos, setBlocos] = useState([])
+  const blocosRef = useRef(blocos)
+  const timerBlocosRef = useRef(null)
+  const filaBlocosRef = useRef(Promise.resolve())
+  const blocoNovoRef = useRef(null)
 
   const printsRef = useRef(prints)
   printsRef.current = prints
   useEffect(() => () => Object.values(printsRef.current).forEach((p) => URL.revokeObjectURL(p.url)), [])
 
+  // Salva o rascunho dos blocos. Os envios vão em fila para chegarem na ordem certa.
+  function salvarBlocosAgora() {
+    clearTimeout(timerBlocosRef.current)
+    timerBlocosRef.current = null
+    const lista = blocosRef.current
+    filaBlocosRef.current = filaBlocosRef.current
+      .catch(() => {})
+      .then(() => api('blocos', { method: 'PUT', body: { execucaoId, blocos: lista } }))
+    filaBlocosRef.current.catch((err) => setStatus(`Registros não salvos: ${err.message}`))
+    return filaBlocosRef.current
+  }
+
+  // Espera o rascunho estar salvo (envia já o que estiver aguardando a digitação).
+  function esperarBlocos() {
+    if (timerBlocosRef.current) salvarBlocosAgora()
+    return filaBlocosRef.current
+  }
+
+  // Ao sair da tela, não perde o texto que ainda aguardava para ser salvo.
+  useEffect(() => () => { if (timerBlocosRef.current) salvarBlocosAgora() }, [])
+
   // Recupera os prints já salvos desta validação (rascunho no servidor).
   useEffect(() => {
     let ativo = true
     const base = `prints?execucaoId=${encodeURIComponent(execucaoId)}`
-    api(base)
-      .then(({ passos }) => Promise.all(passos.map(async (passoId) => {
+    Promise.all([
+      api(base).then(({ passos }) => Promise.all(passos.map(async (passoId) => {
         const blob = await apiBlob(`${base}&passoId=${encodeURIComponent(passoId)}`)
         return [passoId, { blob, url: URL.createObjectURL(blob) }]
-      })))
-      .then((lista) => {
-        if (ativo) setPrints(Object.fromEntries(lista))
-        else lista.forEach(([, p]) => URL.revokeObjectURL(p.url))
+      }))),
+      api(`blocos?execucaoId=${encodeURIComponent(execucaoId)}`).then((d) => d.blocos),
+    ])
+      .then(([lista, salvos]) => {
+        if (!ativo) return lista.forEach(([, p]) => URL.revokeObjectURL(p.url))
+        setPrints(Object.fromEntries(lista))
+        blocosRef.current = salvos
+        setBlocos(salvos)
       })
       .catch((err) => ativo && setStatus(`Não foi possível carregar os prints salvos: ${err.message}`))
       .finally(() => ativo && setCarregandoPrints(false))
@@ -143,8 +174,15 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
     )
   }
 
-  const total = jornada.passos.length
-  const concluidos = jornada.passos.filter((p) => prints[p.id]).length
+  const extraordinaria = jornada.extraordinaria
+  // Itens a cumprir: os passos da jornada ou, na extraordinária, os blocos montados por quem valida.
+  const itens = extraordinaria
+    ? blocos.map((b) => (b.tipo === 'texto'
+      ? { id: b.id, titulo: b.texto.trim().slice(0, 60) || 'Texto', feito: Boolean(b.texto.trim()) }
+      : { id: b.id, titulo: 'Print', feito: Boolean(prints[b.id]) }))
+    : jornada.passos.map((p) => ({ id: p.id, titulo: p.titulo, feito: Boolean(prints[p.id]) }))
+  const total = itens.length
+  const concluidos = itens.filter((item) => item.feito).length
   const percentual = total ? Math.round((concluidos / total) * 100) : 0
   const completo = total > 0 && concluidos === total
 
@@ -163,6 +201,8 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
     setStatus('')
     marcarEnvio(passoId, true)
     try {
+      // O servidor só aceita print de bloco que já está no rascunho salvo.
+      if (extraordinaria) await esperarBlocos()
       const blob = await comprimirImagem(file)
       await api('prints', {
         method: 'PUT',
@@ -202,13 +242,60 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
     }
   }
 
+  function mudarBlocos(mudar, { atraso = 0 } = {}) {
+    blocosRef.current = mudar(blocosRef.current)
+    setBlocos(blocosRef.current)
+    if (!atraso) return salvarBlocosAgora()
+    clearTimeout(timerBlocosRef.current)
+    timerBlocosRef.current = setTimeout(salvarBlocosAgora, atraso)
+  }
+
+  function addBloco(tipo) {
+    const bloco = tipo === 'texto' ? { id: crypto.randomUUID(), tipo, texto: '' } : { id: crypto.randomUUID(), tipo }
+    blocoNovoRef.current = bloco.id
+    mudarBlocos((lista) => [...lista, bloco])
+  }
+
+  function moveBloco(index, delta) {
+    mudarBlocos((lista) => {
+      const next = [...lista]
+      const [item] = next.splice(index, 1)
+      next.splice(index + delta, 0, item)
+      return next
+    })
+  }
+
+  // O servidor apaga o print do bloco removido ao salvar o rascunho.
+  function removeBloco(bloco, numero) {
+    const temConteudo = bloco.tipo === 'texto' ? bloco.texto.trim() : prints[bloco.id]
+    if (temConteudo && !window.confirm(`Remover o registro ${numero}?`)) return
+    mudarBlocos((lista) => lista.filter((b) => b.id !== bloco.id))
+    setPrints((current) => {
+      const { [bloco.id]: removed, ...rest } = current
+      if (removed) URL.revokeObjectURL(removed.url)
+      return rest
+    })
+  }
+
+  // Conteúdo do PDF na ordem da tela; itens sem conteúdo ficam de fora (ex.: na visualização parcial).
+  function itensDoPdf() {
+    if (extraordinaria) {
+      return blocos.flatMap((b) => {
+        if (b.tipo === 'texto') return b.texto.trim() ? [{ tipo: 'texto', texto: b.texto.trim() }] : []
+        return prints[b.id] ? [{ tipo: 'print', blob: prints[b.id].blob }] : []
+      })
+    }
+    return jornada.passos.flatMap((p, i) =>
+      prints[p.id] ? [{ tipo: 'print', titulo: `${i + 1}. ${p.titulo}`, blob: prints[p.id].blob }] : [])
+  }
+
   // Abre o documento como ficará, sem concluir a validação.
   async function handleVisualizar() {
     // A aba abre já no clique; senão o navegador bloqueia como pop-up.
     const aba = window.open('', '_blank')
     setStatus('')
     try {
-      const pdf = await gerarPdfValidacao({ jornada, prints, usuario: user, data: new Date(), gml: bateria.gml })
+      const pdf = await gerarPdfValidacao({ jornada, itens: itensDoPdf(), usuario: user, data: new Date(), gml: bateria.gml })
       const url = URL.createObjectURL(pdf)
       if (aba) aba.location.href = url
       else window.open(url, '_blank')
@@ -225,7 +312,8 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
     setStatus('')
     setSaving(true)
     try {
-      const pdf = await gerarPdfValidacao({ jornada, prints, usuario: user, data, gml: bateria.gml })
+      if (extraordinaria) await esperarBlocos()
+      const pdf = await gerarPdfValidacao({ jornada, itens: itensDoPdf(), usuario: user, data, gml: bateria.gml })
       if (pdf.size > MAX_PDF_BYTES) {
         setStatus('O PDF passou de 3 MB. Use prints menores ou recortados.')
         return
@@ -235,7 +323,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
         body: {
           pdfBase64: await blobParaBase64(pdf),
           progresso: {
-            passos: jornada.passos.map((p) => ({ id: p.id, titulo: p.titulo, concluido: Boolean(prints[p.id]) })),
+            passos: itens.map((item) => ({ id: item.id, titulo: item.titulo, concluido: item.feito })),
           },
         },
       })
@@ -275,20 +363,76 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
           </section>
 
           <section className="card">
-            <h2>Passos de validação</h2>
-            <ol className="validacao-passos">
-              {jornada.passos.map((p, i) => (
-                <li key={p.id} id={`passo-${p.id}`} className={prints[p.id] ? 'done' : ''}>
-                  <div className="validacao-passo-header">
-                    <span className="passo-num">{i + 1}</span>
-                    <h3>{p.titulo}</h3>
-                    {p.hint && (
-                      <button type="button" className={`hint-btn${hintsAbertos[p.id] ? ' active' : ''}`}
-                        onClick={() => toggleHint(p.id)} title="Ver dica"
-                        aria-label={`Dica do passo ${i + 1}`} aria-expanded={Boolean(hintsAbertos[p.id])}
-                        aria-controls={`hint-${p.id}`}>
-                        <LampadaIcon />
-                      </button>
+            <h2>{extraordinaria ? 'Registros da validação' : 'Passos de validação'}</h2>
+            {extraordinaria ? (
+              <>
+                <p className="muted">
+                  Adicione textos e prints conforme precisar, na ordem em que devem sair no documento.
+                </p>
+                {blocos.length > 0 && (
+                  <ol className="validacao-passos">
+                    {blocos.map((b, i) => (
+                      <li key={b.id} id={`passo-${b.id}`} className={itens[i].feito ? 'done' : ''}>
+                        <div className="validacao-passo-header">
+                          <span className="passo-num">{i + 1}</span>
+                          <h3>{b.tipo === 'texto' ? 'Texto' : 'Print'}</h3>
+                          <div className="passo-actions bloco-actions">
+                            <button type="button" className="icon-btn" onClick={() => moveBloco(i, -1)}
+                              disabled={i === 0} aria-label={`Mover registro ${i + 1} para cima`}>↑</button>
+                            <button type="button" className="icon-btn" onClick={() => moveBloco(i, 1)}
+                              disabled={i === blocos.length - 1} aria-label={`Mover registro ${i + 1} para baixo`}>↓</button>
+                            <button type="button" className="icon-btn" onClick={() => removeBloco(b, i + 1)}
+                              disabled={Boolean(enviando[b.id])} aria-label={`Remover registro ${i + 1}`}>×</button>
+                          </div>
+                        </div>
+                        {b.tipo === 'texto' ? (
+                          <textarea
+                            className="bloco-texto"
+                            rows={4}
+                            value={b.texto}
+                            maxLength={20000}
+                            onChange={(e) => {
+                              const texto = e.target.value
+                              mudarBlocos((lista) => lista.map((x) => (x.id === b.id ? { ...x, texto } : x)), { atraso: 800 })
+                            }}
+                            placeholder="Escreva o texto deste registro"
+                            aria-label={`Texto do registro ${i + 1}`}
+                            autoFocus={blocoNovoRef.current === b.id}
+                          />
+                        ) : (
+                          <PrintField
+                            numero={i + 1}
+                            print={prints[b.id]}
+                            enviando={Boolean(enviando[b.id])}
+                            onFile={(file) => setPrint(b.id, file)}
+                            onRemove={() => removePrint(b.id)}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <div className="form-actions">
+                  <button type="button" className="btn-limpar" onClick={() => addBloco('texto')}
+                    disabled={blocos.length >= 100}>+ Texto</button>
+                  <button type="button" className="btn-limpar" onClick={() => addBloco('print')}
+                    disabled={blocos.length >= 100}>+ Print</button>
+                </div>
+              </>
+            ) : (
+              <ol className="validacao-passos">
+                {jornada.passos.map((p, i) => (
+                  <li key={p.id} id={`passo-${p.id}`} className={prints[p.id] ? 'done' : ''}>
+                    <div className="validacao-passo-header">
+                      <span className="passo-num">{i + 1}</span>
+                      <h3>{p.titulo}</h3>
+                      {p.hint && (
+                        <button type="button" className={`hint-btn${hintsAbertos[p.id] ? ' active' : ''}`}
+                          onClick={() => toggleHint(p.id)} title="Ver dica"
+                          aria-label={`Dica do passo ${i + 1}`} aria-expanded={Boolean(hintsAbertos[p.id])}
+                          aria-controls={`hint-${p.id}`}>
+                          <LampadaIcon />
+                        </button>
                     )}
                   </div>
                   {p.hint && hintsAbertos[p.id] && (
@@ -304,6 +448,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
                 </li>
               ))}
             </ol>
+            )}
 
             <div className="form-actions">
               <button type="button" className="btn-limpar" onClick={handleVisualizar} disabled={concluidos === 0}>
@@ -316,7 +461,9 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
             </div>
             <p className="muted">
               Os prints ficam salvos: você pode sair e continuar depois.
-              {!completo && ' Anexe o print de todos os passos para finalizar.'}
+              {!completo && (extraordinaria
+                ? ' Adicione pelo menos um registro e preencha todos para finalizar.'
+                : ' Anexe o print de todos os passos para finalizar.')}
             </p>
             {status && <p className="status" role="status">{status}</p>}
           </section>
@@ -333,12 +480,12 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
               <div className="progress-bar" style={{ width: `${percentual}%` }} />
             </div>
             <ul className="checklist">
-              {jornada.passos.map((p, i) => (
-                <li key={p.id} className={prints[p.id] ? 'done' : ''}>
-                  <a href={`#passo-${p.id}`}>
-                    <span className="check" aria-hidden="true">{prints[p.id] ? '✓' : i + 1}</span>
-                    <span>{p.titulo}</span>
-                    <span className="check-status">{prints[p.id] ? 'Concluído' : 'Pendente'}</span>
+              {itens.map((item, i) => (
+                <li key={item.id} className={item.feito ? 'done' : ''}>
+                  <a href={`#passo-${item.id}`}>
+                    <span className="check" aria-hidden="true">{item.feito ? '✓' : i + 1}</span>
+                    <span>{item.titulo}</span>
+                    <span className="check-status">{item.feito ? 'Concluído' : 'Pendente'}</span>
                   </a>
                 </li>
               ))}

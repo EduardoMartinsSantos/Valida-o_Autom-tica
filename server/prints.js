@@ -15,11 +15,20 @@ function traduzErro(err) {
   return err
 }
 
-// Só quem está validando mexe nos prints, e só em passos que existem na jornada.
+// Até 100 blocos (como os passos); o limite real é o PDF de 3 MB.
+const MAX_BLOCOS = 100
+const MAX_TEXTO = 20_000
+
+// Só quem está validando mexe nos prints, e só em passos que existem na jornada
+// (na jornada extraordinária, em blocos de print salvos no rascunho).
 async function exigirResponsavel(execucaoId, passoId, user) {
   const { rows } = await query(
     `select e.status, e.responsavel_email,
-            exists (select 1 from jsonb_array_elements(j.passos) p where p->>'id' = $2) as passo_existe
+            case when j.extraordinaria
+              then exists (select 1 from jsonb_array_elements(coalesce(e.blocos, '[]')) b
+                           where b->>'id' = $2 and b->>'tipo' = 'print')
+              else exists (select 1 from jsonb_array_elements(j.passos) p where p->>'id' = $2)
+            end as passo_existe
      from validacao.execucoes e join validacao.jornadas j on j.id = e.jornada_id
      where e.id = $1`,
     [execucaoId, passoId],
@@ -75,6 +84,60 @@ export async function removerPrint(execucaoId, passoId, user) {
   try {
     await exigirResponsavel(execucaoId, String(passoId ?? ''), user)
     await query('delete from validacao.execucao_prints where execucao_id = $1 and passo_id = $2', [execucaoId, passoId])
+  } catch (err) {
+    throw traduzErro(err)
+  }
+}
+
+// Valida os blocos vindos do navegador: [{ id, tipo: 'texto' | 'print', texto }].
+function parseBlocos(lista) {
+  if (!Array.isArray(lista) || lista.length > MAX_BLOCOS) {
+    throw new HttpError(400, `Use até ${MAX_BLOCOS} blocos.`)
+  }
+  const ids = new Set()
+  return lista.map((b) => {
+    const id = typeof b?.id === 'string' ? b.id : ''
+    const tipo = b?.tipo
+    const texto = tipo === 'texto' && typeof b?.texto === 'string' ? b.texto : ''
+    if (!id || id.length > 64 || ids.has(id) || !['texto', 'print'].includes(tipo) || texto.length > MAX_TEXTO) {
+      throw new HttpError(400, 'Bloco inválido.')
+    }
+    ids.add(id)
+    return tipo === 'texto' ? { id, tipo, texto } : { id, tipo }
+  })
+}
+
+export async function obterBlocos(execucaoId) {
+  try {
+    const { rows } = await query('select blocos from validacao.execucoes where id = $1', [execucaoId])
+    if (!rows[0]) throw new HttpError(404, 'Validação não encontrada.')
+    return rows[0].blocos ?? []
+  } catch (err) {
+    throw traduzErro(err)
+  }
+}
+
+// Salva o rascunho dos blocos e, no mesmo comando, apaga prints de blocos que saíram da lista.
+export async function salvarBlocos(body, user) {
+  const blocos = parseBlocos(body?.blocos)
+  const comPrint = blocos.filter((b) => b.tipo === 'print').map((b) => b.id)
+  try {
+    const { rows } = await query(
+      `with salva as (
+         update validacao.execucoes e set blocos = $3
+         from validacao.jornadas j
+         where e.id = $1 and e.status = 'em_validacao' and e.responsavel_email = $2
+           and j.id = e.jornada_id and j.extraordinaria
+         returning e.id
+       ),
+       orfaos as (
+         delete from validacao.execucao_prints p using salva s
+         where p.execucao_id = s.id and not (p.passo_id = any($4::text[]))
+       )
+       select id from salva`,
+      [body?.execucaoId, user.email, JSON.stringify(blocos), comPrint],
+    )
+    if (!rows[0]) throw new HttpError(409, 'Esta validação extraordinária não está mais em andamento com você.')
   } catch (err) {
     throw traduzErro(err)
   }

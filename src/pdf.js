@@ -43,7 +43,8 @@ async function paraJpeg(blob) {
   return { data: canvas.toDataURL('image/jpeg', 0.8), width: canvas.width, height: canvas.height }
 }
 
-export async function gerarPdfValidacao({ jornada, prints, usuario, data, gml }) {
+// itens, em ordem: { tipo: 'print', titulo?, blob } ou { tipo: 'texto', texto }.
+export async function gerarPdfValidacao({ jornada, itens, usuario, data, gml }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   let y = MARGIN
 
@@ -60,8 +61,24 @@ export async function gerarPdfValidacao({ jornada, prints, usuario, data, gml })
   doc.text(`Data: ${data.toLocaleString('pt-BR')}`, MARGIN, y + 12)
   y += 22
 
-  for (const [i, passo] of jornada.passos.entries()) {
-    const img = await paraJpeg(prints[passo.id].blob)
+  for (const item of itens) {
+    if (item.tipo === 'texto') {
+      // Texto livre: quebra em linhas e continua na próxima página quando preciso.
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(11)
+      for (const linha of doc.splitTextToSize(item.texto, CONTENT_W)) {
+        if (y + 5 > PAGE_H - MARGIN) {
+          doc.addPage()
+          y = MARGIN
+        }
+        doc.text(linha, MARGIN, y + 4)
+        y += 5
+      }
+      y += 6
+      continue
+    }
+
+    const img = await paraJpeg(item.blob)
     const maxH = PAGE_H - 2 * MARGIN - 14
     let w = CONTENT_W
     let h = (img.height * w) / img.width
@@ -72,13 +89,13 @@ export async function gerarPdfValidacao({ jornada, prints, usuario, data, gml })
 
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(13)
-    const linhas = doc.splitTextToSize(`${i + 1}. ${passo.titulo}`, CONTENT_W)
-    const alturaTitulo = linhas.length * 6 + 3
+    const linhas = item.titulo ? doc.splitTextToSize(item.titulo, CONTENT_W) : []
+    const alturaTitulo = linhas.length ? linhas.length * 6 + 3 : 0
     if (y + alturaTitulo + h > PAGE_H - MARGIN) {
       doc.addPage()
       y = MARGIN
     }
-    doc.text(linhas, MARGIN, y + 5)
+    if (linhas.length) doc.text(linhas, MARGIN, y + 5)
     y += alturaTitulo
     doc.addImage(img.data, 'JPEG', MARGIN, y, w, h)
     y += h + 10

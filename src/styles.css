@@ -98,6 +98,10 @@ input, textarea {
 
 textarea { resize: vertical; }
 
+.checkbox-field { display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; }
+.checkbox-field input { width: auto; margin-top: 0.2rem; padding: 0; }
+.checkbox-field > span { display: flex; flex-direction: column; gap: 0.15rem; }
+
 .rte { border: 1px solid #b9c8d8; border-radius: 8px; background: #fff; overflow: hidden; }
 .rte:focus-within { outline: 2px solid #5e94d6; border-color: #5e94d6; }
 .rte.invalid { border-color: #b31c1c; }
@@ -298,6 +302,8 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
 
 .validacao-passo-header { display: flex; align-items: center; gap: 0.6rem; }
 .validacao-passo-header h3 { margin: 0; font-size: 1.15rem; color: #1f3f5d; }
+.bloco-actions { margin-left: auto; }
+.bloco-texto { margin-top: 0.75rem; }
 .validacao-hint {
   margin: 0.6rem 0 0;
   padding: 0.6rem 0.75rem;

@@ -234,10 +234,12 @@ export default function Bateria({ bateriaId, user, onNavigate }) {
                     <span className="execucao-info">
                       <strong>{jornada.nome}</strong>
                       <span className="muted">
-                        {!execucao && `${jornada.passos.length} ${jornada.passos.length === 1 ? 'passo' : 'passos'}`}
+                        {!execucao && (jornada.extraordinaria
+                          ? 'Extraordinária'
+                          : `${jornada.passos.length} ${jornada.passos.length === 1 ? 'passo' : 'passos'}`)}
                         {execucao?.status === 'em_validacao' && `${minha ? 'Você' : quem} · desde ${dataHora(execucao.iniciado_em)}`}
                         {execucao?.status === 'concluida' &&
-                          `${quem} · ${dataHora(execucao.concluido_em)} · ${execucao.progresso.concluidos}/${execucao.progresso.total} passos`}
+                          `${quem} · ${dataHora(execucao.concluido_em)} · ${execucao.progresso.concluidos}/${execucao.progresso.total} ${jornada.extraordinaria ? 'registros' : 'passos'}`}
                         {execucao?.status === 'sem_alteracao' &&
                           `${quem} · ${dataHora(execucao.concluido_em)} · não validada`}
                       </span>

@@ -1,7 +1,7 @@
 import { query } from './db.js'
 import { HttpError } from './http.js'
 
-const COLUNAS = 'id, nome, descricao, passos'
+const COLUNAS = 'id, nome, descricao, passos, extraordinaria'
 
 const texto = (value) => (typeof value === 'string' ? value.trim() : '')
 
@@ -9,15 +9,20 @@ const texto = (value) => (typeof value === 'string' ? value.trim() : '')
 export function parseJornada(body) {
   const nome = texto(body?.nome)
   const descricao = typeof body?.descricao === 'string' ? body.descricao : ''
-  const passos = Array.isArray(body?.passos) ? body.passos : []
+  const extraordinaria = body?.extraordinaria === true
+  // Jornada extraordinária não tem passos: quem valida monta os blocos de texto e print.
+  const passos = !extraordinaria && Array.isArray(body?.passos) ? body.passos : []
 
   if (!nome || nome.length > 200) throw new HttpError(400, 'Nome obrigatório (até 200 caracteres).')
   if (!descricao.trim() || descricao.length > 200_000) throw new HttpError(400, 'Descrição obrigatória.')
-  if (passos.length === 0 || passos.length > 100) throw new HttpError(400, 'A jornada precisa de 1 a 100 passos.')
+  if (!extraordinaria && (passos.length === 0 || passos.length > 100)) {
+    throw new HttpError(400, 'A jornada precisa de 1 a 100 passos.')
+  }
 
   return {
     nome,
     descricao,
+    extraordinaria,
     passos: passos.map((p) => {
       const passo = { id: texto(p?.id), titulo: texto(p?.titulo), hint: texto(p?.hint) }
       if (!passo.id || !passo.titulo || passo.titulo.length > 300 || passo.hint.length > 5000) {
@@ -44,9 +49,9 @@ export async function listar() {
 export async function criar(jornada, user) {
   try {
     const { rows } = await query(
-      `insert into validacao.jornadas (nome, descricao, passos, criado_por, atualizado_por)
-       values ($1, $2, $3, $4, $4) returning ${COLUNAS}`,
-      [jornada.nome, jornada.descricao, JSON.stringify(jornada.passos), user.email],
+      `insert into validacao.jornadas (nome, descricao, passos, extraordinaria, criado_por, atualizado_por)
+       values ($1, $2, $3, $4, $5, $5) returning ${COLUNAS}`,
+      [jornada.nome, jornada.descricao, JSON.stringify(jornada.passos), jornada.extraordinaria, user.email],
     )
     return rows[0]
   } catch (err) {
@@ -58,9 +63,9 @@ export async function atualizar(id, jornada, user) {
   try {
     const { rows } = await query(
       `update validacao.jornadas
-       set nome = $2, descricao = $3, passos = $4, atualizado_por = $5, atualizado_em = now()
+       set nome = $2, descricao = $3, passos = $4, extraordinaria = $5, atualizado_por = $6, atualizado_em = now()
        where id = $1 returning ${COLUNAS}`,
-      [id, jornada.nome, jornada.descricao, JSON.stringify(jornada.passos), user.email],
+      [id, jornada.nome, jornada.descricao, JSON.stringify(jornada.passos), jornada.extraordinaria, user.email],
     )
     if (!rows[0]) throw new HttpError(404, 'Jornada não encontrada.')
     return rows[0]
