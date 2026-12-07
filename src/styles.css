@@ -306,7 +306,8 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
 
 .gml-form { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
 .gml-form input { max-width: 240px; }
-.bloco-texto { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.75rem; }
+.bloco-titulo { flex: 1; min-width: 0; padding: 0.35rem 0.6rem; }
+.bloco-texto { margin-top: 0.75rem; }
 .validacao-hint {
   margin: 0.6rem 0 0;
   padding: 0.6rem 0.75rem;

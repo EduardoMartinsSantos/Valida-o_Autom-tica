@@ -384,7 +384,19 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
                       <li key={b.id} id={`passo-${b.id}`} className={itens[i].feito ? 'done' : ''}>
                         <div className="validacao-passo-header">
                           <span className="passo-num">{i + 1}</span>
-                          <h3>{b.tipo === 'texto' ? 'Texto' : 'Print'}</h3>
+                          {b.tipo === 'texto' ? (
+                            <input
+                              className="passo-titulo bloco-titulo"
+                              value={b.titulo ?? ''}
+                              maxLength={300}
+                              onChange={(e) => mudarTexto(b.id, 'titulo', e.target.value)}
+                              placeholder="Título"
+                              aria-label={`Título do registro ${i + 1}`}
+                              autoFocus={blocoNovoRef.current === b.id}
+                            />
+                          ) : (
+                            <h3>Print</h3>
+                          )}
                           <div className="passo-actions bloco-actions">
                             <button type="button" className="icon-btn" onClick={() => moveBloco(i, -1)}
                               disabled={i === 0} aria-label={`Mover registro ${i + 1} para cima`}>↑</button>
@@ -395,25 +407,15 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
                           </div>
                         </div>
                         {b.tipo === 'texto' ? (
-                          <div className="bloco-texto">
-                            <input
-                              className="passo-titulo"
-                              value={b.titulo ?? ''}
-                              maxLength={300}
-                              onChange={(e) => mudarTexto(b.id, 'titulo', e.target.value)}
-                              placeholder="Título"
-                              aria-label={`Título do registro ${i + 1}`}
-                              autoFocus={blocoNovoRef.current === b.id}
-                            />
-                            <textarea
-                              rows={4}
-                              value={b.texto}
-                              maxLength={20000}
-                              onChange={(e) => mudarTexto(b.id, 'texto', e.target.value)}
-                              placeholder="Descrição"
-                              aria-label={`Descrição do registro ${i + 1}`}
-                            />
-                          </div>
+                          <textarea
+                            className="bloco-texto"
+                            rows={4}
+                            value={b.texto}
+                            maxLength={20000}
+                            onChange={(e) => mudarTexto(b.id, 'texto', e.target.value)}
+                            placeholder="Descrição"
+                            aria-label={`Descrição do registro ${i + 1}`}
+                          />
                         ) : (
                           <PrintField
                             numero={i + 1}
