@@ -27,9 +27,14 @@ export async function listarBaterias() {
   return rows
 }
 
-export async function criarBateria(body, user) {
+function parseGml(body) {
   const gml = typeof body?.gml === 'string' ? body.gml.trim() : ''
   if (!gml || gml.length > 50) throw new HttpError(400, 'Informe o número da GML (até 50 caracteres).')
+  return gml
+}
+
+export async function criarBateria(body, user) {
+  const gml = parseGml(body)
   const { rows } = await query(
     'insert into validacao.baterias (gml, criado_por) values ($1, $2) returning id, gml, criado_por, criado_em',
     [gml, user.name ?? user.email],
@@ -141,6 +146,18 @@ export async function obterPdf(id) {
     )
     if (!rows[0]?.pdf) throw new HttpError(404, 'PDF não encontrado.')
     return rows[0].pdf
+  } catch (err) {
+    throw traduzErro(err)
+  }
+}
+
+// Corrige o número da GML. Só admin (checado na rota).
+// PDFs já gerados mantêm a GML antiga no conteúdo; os novos e os nomes de arquivo usam a nova.
+export async function editarGml(id, body) {
+  const gml = parseGml(body)
+  try {
+    const { rowCount } = await query('update validacao.baterias set gml = $2 where id = $1', [id, gml])
+    if (!rowCount) throw new HttpError(404, 'Bateria não encontrada.')
   } catch (err) {
     throw traduzErro(err)
   }

@@ -89,7 +89,7 @@ export async function removerPrint(execucaoId, passoId, user) {
   }
 }
 
-// Valida os blocos vindos do navegador: [{ id, tipo: 'texto' | 'print', texto }].
+// Valida os blocos vindos do navegador: [{ id, tipo: 'texto' | 'print', titulo, texto }].
 function parseBlocos(lista) {
   if (!Array.isArray(lista) || lista.length > MAX_BLOCOS) {
     throw new HttpError(400, `Use até ${MAX_BLOCOS} blocos.`)
@@ -98,12 +98,14 @@ function parseBlocos(lista) {
   return lista.map((b) => {
     const id = typeof b?.id === 'string' ? b.id : ''
     const tipo = b?.tipo
+    const titulo = tipo === 'texto' && typeof b?.titulo === 'string' ? b.titulo : ''
     const texto = tipo === 'texto' && typeof b?.texto === 'string' ? b.texto : ''
-    if (!id || id.length > 64 || ids.has(id) || !['texto', 'print'].includes(tipo) || texto.length > MAX_TEXTO) {
+    if (!id || id.length > 64 || ids.has(id) || !['texto', 'print'].includes(tipo)
+      || titulo.length > 300 || texto.length > MAX_TEXTO) {
       throw new HttpError(400, 'Bloco inválido.')
     }
     ids.add(id)
-    return tipo === 'texto' ? { id, tipo, texto } : { id, tipo }
+    return tipo === 'texto' ? { id, tipo, titulo, texto } : { id, tipo }
   })
 }
 

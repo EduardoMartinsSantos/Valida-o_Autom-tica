@@ -26,6 +26,7 @@ export default function Bateria({ bateriaId, user, onNavigate }) {
   const [status, setStatus] = useState('')
   const [ocupado, setOcupado] = useState(null) // jornada (ou 'pasta'/'link') com ação em andamento
   const [link, setLink] = useState('')
+  const [gmlEditada, setGmlEditada] = useState(null) // texto em edição; null = fora de edição
 
   if (loading || carregandoJornadas) return <p className="muted">Carregando bateria...</p>
   if (error || erroJornadas || !bateria) {
@@ -100,6 +101,15 @@ export default function Bateria({ bateriaId, user, onNavigate }) {
     })
   }
 
+  function salvarGml(e) {
+    e.preventDefault()
+    acao('gml', async () => {
+      await api(`baterias/${bateria.id}`, { method: 'PATCH', body: { gml: gmlEditada } })
+      setGmlEditada(null)
+      recarregar()
+    })
+  }
+
   const liberar = (jornada, execucao) => {
     if (!window.confirm(`Liberar a validação de "${jornada.nome}"? Ela volta para Pendente.`)) return
     acao(jornada.id, async () => {
@@ -152,10 +162,26 @@ export default function Bateria({ bateriaId, user, onNavigate }) {
             </button>
           )}
         </div>
-        <div className="titulo-status">
-          <h1>GML {bateria.gml}</h1>
-          <span className={`status-badge ${stBateria.className}`}>{stBateria.label}</span>
-        </div>
+        {gmlEditada === null ? (
+          <div className="titulo-status">
+            <h1>GML {bateria.gml}</h1>
+            <span className={`status-badge ${stBateria.className}`}>{stBateria.label}</span>
+            {user.admin && (
+              <button type="button" className="btn-limpar" onClick={() => setGmlEditada(bateria.gml)}>
+                Editar GML
+              </button>
+            )}
+          </div>
+        ) : (
+          <form className="gml-form" onSubmit={salvarGml}>
+            <input value={gmlEditada} onChange={(e) => setGmlEditada(e.target.value)} maxLength={50}
+              aria-label="Número da GML" autoFocus />
+            <button type="submit" className="primary-btn" disabled={!gmlEditada.trim() || ocupado === 'gml'}>
+              {ocupado === 'gml' ? 'Salvando...' : 'Salvar'}
+            </button>
+            <button type="button" className="btn-limpar" onClick={() => setGmlEditada(null)}>Cancelar</button>
+          </form>
+        )}
         <p>Criada em {dataHora(bateria.criado_em)} por {bateria.criado_por}</p>
       </header>
 

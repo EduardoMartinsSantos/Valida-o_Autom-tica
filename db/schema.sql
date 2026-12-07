@@ -78,6 +78,6 @@ create table if not exists validacao.execucao_prints (
 -- textos e prints (blocos) na ordem que precisar.
 alter table validacao.jornadas add column if not exists extraordinaria boolean not null default false;
 
--- Rascunho dos blocos da jornada extraordinária: [{ id, tipo: 'texto' | 'print', texto }].
+-- Rascunho dos blocos da jornada extraordinária: [{ id, tipo: 'texto' | 'print', titulo, texto }].
 -- O print de cada bloco fica em execucao_prints com passo_id = id do bloco.
 alter table validacao.execucoes add column if not exists blocos jsonb;

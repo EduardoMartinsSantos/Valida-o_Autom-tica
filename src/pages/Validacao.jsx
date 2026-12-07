@@ -178,7 +178,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
   // Itens a cumprir: os passos da jornada ou, na extraordinária, os blocos montados por quem valida.
   const itens = extraordinaria
     ? blocos.map((b) => (b.tipo === 'texto'
-      ? { id: b.id, titulo: b.texto.trim().slice(0, 60) || 'Texto', feito: Boolean(b.texto.trim()) }
+      ? { id: b.id, titulo: b.titulo?.trim() || 'Texto', feito: Boolean(b.titulo?.trim()) }
       : { id: b.id, titulo: 'Print', feito: Boolean(prints[b.id]) }))
     : jornada.passos.map((p) => ({ id: p.id, titulo: p.titulo, feito: Boolean(prints[p.id]) }))
   const total = itens.length
@@ -250,8 +250,15 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
     timerBlocosRef.current = setTimeout(salvarBlocosAgora, atraso)
   }
 
+  // Digitação: salva o rascunho só depois de uma pausa.
+  function mudarTexto(id, campo, valor) {
+    mudarBlocos((lista) => lista.map((x) => (x.id === id ? { ...x, [campo]: valor } : x)), { atraso: 800 })
+  }
+
   function addBloco(tipo) {
-    const bloco = tipo === 'texto' ? { id: crypto.randomUUID(), tipo, texto: '' } : { id: crypto.randomUUID(), tipo }
+    const bloco = tipo === 'texto'
+      ? { id: crypto.randomUUID(), tipo, titulo: '', texto: '' }
+      : { id: crypto.randomUUID(), tipo }
     blocoNovoRef.current = bloco.id
     mudarBlocos((lista) => [...lista, bloco])
   }
@@ -267,7 +274,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
 
   // O servidor apaga o print do bloco removido ao salvar o rascunho.
   function removeBloco(bloco, numero) {
-    const temConteudo = bloco.tipo === 'texto' ? bloco.texto.trim() : prints[bloco.id]
+    const temConteudo = bloco.tipo === 'texto' ? bloco.titulo?.trim() || bloco.texto.trim() : prints[bloco.id]
     if (temConteudo && !window.confirm(`Remover o registro ${numero}?`)) return
     mudarBlocos((lista) => lista.filter((b) => b.id !== bloco.id))
     setPrints((current) => {
@@ -281,7 +288,9 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
   function itensDoPdf() {
     if (extraordinaria) {
       return blocos.flatMap((b) => {
-        if (b.tipo === 'texto') return b.texto.trim() ? [{ tipo: 'texto', texto: b.texto.trim() }] : []
+        if (b.tipo === 'texto') {
+          return b.titulo?.trim() ? [{ tipo: 'texto', titulo: b.titulo.trim(), texto: b.texto.trim() }] : []
+        }
         return prints[b.id] ? [{ tipo: 'print', blob: prints[b.id].blob }] : []
       })
     }
@@ -386,19 +395,25 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
                           </div>
                         </div>
                         {b.tipo === 'texto' ? (
-                          <textarea
-                            className="bloco-texto"
-                            rows={4}
-                            value={b.texto}
-                            maxLength={20000}
-                            onChange={(e) => {
-                              const texto = e.target.value
-                              mudarBlocos((lista) => lista.map((x) => (x.id === b.id ? { ...x, texto } : x)), { atraso: 800 })
-                            }}
-                            placeholder="Escreva o texto deste registro"
-                            aria-label={`Texto do registro ${i + 1}`}
-                            autoFocus={blocoNovoRef.current === b.id}
-                          />
+                          <div className="bloco-texto">
+                            <input
+                              className="passo-titulo"
+                              value={b.titulo ?? ''}
+                              maxLength={300}
+                              onChange={(e) => mudarTexto(b.id, 'titulo', e.target.value)}
+                              placeholder="Título"
+                              aria-label={`Título do registro ${i + 1}`}
+                              autoFocus={blocoNovoRef.current === b.id}
+                            />
+                            <textarea
+                              rows={4}
+                              value={b.texto}
+                              maxLength={20000}
+                              onChange={(e) => mudarTexto(b.id, 'texto', e.target.value)}
+                              placeholder="Descrição"
+                              aria-label={`Descrição do registro ${i + 1}`}
+                            />
+                          </div>
                         ) : (
                           <PrintField
                             numero={i + 1}
@@ -462,7 +477,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
             <p className="muted">
               Os prints ficam salvos: você pode sair e continuar depois.
               {!completo && (extraordinaria
-                ? ' Adicione pelo menos um registro e preencha todos para finalizar.'
+                ? ' Adicione pelo menos um registro e preencha todos (texto precisa de título) para finalizar.'
                 : ' Anexe o print de todos os passos para finalizar.')}
             </p>
             {status && <p className="status" role="status">{status}</p>}

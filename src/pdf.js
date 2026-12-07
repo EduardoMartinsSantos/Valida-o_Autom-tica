@@ -43,7 +43,7 @@ async function paraJpeg(blob) {
   return { data: canvas.toDataURL('image/jpeg', 0.8), width: canvas.width, height: canvas.height }
 }
 
-// itens, em ordem: { tipo: 'print', titulo?, blob } ou { tipo: 'texto', texto }.
+// itens, em ordem: { tipo: 'print', titulo?, blob } ou { tipo: 'texto', titulo, texto }.
 export async function gerarPdfValidacao({ jornada, itens, usuario, data, gml }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   let y = MARGIN
@@ -63,10 +63,21 @@ export async function gerarPdfValidacao({ jornada, itens, usuario, data, gml }) 
 
   for (const item of itens) {
     if (item.tipo === 'texto') {
-      // Texto livre: quebra em linhas e continua na próxima página quando preciso.
+      // Título + descrição livre: quebra em linhas e continua na próxima página quando preciso.
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(13)
+      const linhasTitulo = doc.splitTextToSize(item.titulo, CONTENT_W)
+      // Título não fica sozinho no pé da página: leva junto ao menos uma linha da descrição.
+      if (y + linhasTitulo.length * 6 + 8 > PAGE_H - MARGIN) {
+        doc.addPage()
+        y = MARGIN
+      }
+      doc.text(linhasTitulo, MARGIN, y + 5)
+      y += linhasTitulo.length * 6 + 3
+
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(11)
-      for (const linha of doc.splitTextToSize(item.texto, CONTENT_W)) {
+      for (const linha of item.texto ? doc.splitTextToSize(item.texto, CONTENT_W) : []) {
         if (y + 5 > PAGE_H - MARGIN) {
           doc.addPage()
           y = MARGIN
