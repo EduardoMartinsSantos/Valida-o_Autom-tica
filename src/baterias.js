@@ -12,7 +12,7 @@ export function statusBateria({ link_pasta, total, concluidas }) {
 
 const nomeSeguro = (texto) => texto.replace(/[\\/:*?"<>|]/g, '-').trim()
 
-export const nomePasta = (gml) => nomeSeguro(`Validacao GML ${gml}`)
+export const nomePasta = (gml) => nomeSeguro(`Validacao ${gml}`)
 
 // Monta o .zip da bateria: uma pasta com o PDF de cada jornada concluída.
 export async function gerarZipBateria(bateria) {

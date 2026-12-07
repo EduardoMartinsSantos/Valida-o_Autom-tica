@@ -93,7 +93,7 @@ export default function Bateria({ bateriaId, user, onNavigate }) {
   })
 
   function excluirBateria() {
-    if (!window.confirm(`Excluir a bateria GML ${bateria.gml}?\n\n`
+    if (!window.confirm(`Excluir a bateria ${bateria.gml}?\n\n`
       + 'Todas as validações, prints e PDFs dela serão apagados. Não dá para desfazer.')) return
     acao('excluir', async () => {
       await api(`baterias/${bateria.id}`, { method: 'DELETE' })
@@ -164,7 +164,7 @@ export default function Bateria({ bateriaId, user, onNavigate }) {
         </div>
         {gmlEditada === null ? (
           <div className="titulo-status">
-            <h1>GML {bateria.gml}</h1>
+            <h1>{bateria.gml}</h1>
             <span className={`status-badge ${stBateria.className}`}>{stBateria.label}</span>
             {user.admin && (
               <button type="button" className="btn-limpar" onClick={() => setGmlEditada(bateria.gml)}>

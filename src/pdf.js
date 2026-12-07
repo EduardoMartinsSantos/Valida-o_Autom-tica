@@ -11,7 +11,7 @@ const MAX_IMG_PX = 1600
 export function nomeArquivoPdf(jornadaNome, gml, data) {
   // sv-SE formata como "2026-10-22 14:05".
   const carimbo = new Date(data).toLocaleString('sv-SE').slice(0, 16).replace(':', 'h')
-  return `Validacao - GML ${gml} - ${jornadaNome} - ${carimbo}.pdf`.replace(/[\\/:*?"<>|]/g, '-')
+  return `Validacao - ${gml} - ${jornadaNome} - ${carimbo}.pdf`.replace(/[\\/:*?"<>|]/g, '-')
 }
 
 // Desenha a imagem num canvas branco, reduzida até MAX_IMG_PX de largura.
@@ -56,7 +56,7 @@ export async function gerarPdfValidacao({ jornada, itens, usuario, data, gml }) 
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(11)
-  doc.text(`GML: ${gml}`, MARGIN, y)
+  doc.text(gml, MARGIN, y)
   doc.text(`Validado por: ${usuario.name ?? usuario.email}`, MARGIN, y + 6)
   doc.text(`Data: ${data.toLocaleString('pt-BR')}`, MARGIN, y + 12)
   y += 22

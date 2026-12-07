@@ -350,7 +350,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNa
       <header className="hero">
         <button type="button" className="btn-limpar" onClick={voltar}>← Voltar</button>
         <h1>{jornada.nome}</h1>
-        <p>GML {bateria.gml} · em validação por você</p>
+        <p>{bateria.gml} · em validação por você</p>
       </header>
 
       <div className="validacao-layout">

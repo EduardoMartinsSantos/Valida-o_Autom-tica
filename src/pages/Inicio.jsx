@@ -86,7 +86,7 @@ export default function Inicio({ onNavigate }) {
                 <button type="button" className="jornada-card"
                   onClick={() => onNavigate('bateria', { bateriaId: b.id })}>
                   <span className="titulo-status">
-                    <span className="jornada-card-title">GML {b.gml}</span>
+                    <span className="jornada-card-title">{b.gml}</span>
                     <span className={`status-badge ${st.className}`}>{st.label}</span>
                   </span>
                   <span className="muted">{dataHora(b.criado_em)} · {b.criado_por}</span>
