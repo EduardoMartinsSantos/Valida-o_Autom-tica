@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { atualizarJornada, criarJornada, excluirJornada, useJornadas } from '../jornadas.js'
 import RichTextEditor from '../components/RichTextEditor.jsx'
+import { nomeWorkspace } from '../workspaces.js'
 
 const newId = () => crypto.randomUUID()
 
@@ -29,8 +30,8 @@ function validate(draft, jornadas) {
   return errors
 }
 
-export default function Configuracoes() {
-  const { jornadas, setJornadas, loading, error } = useJornadas()
+export default function Configuracoes({ workspace }) {
+  const { jornadas, setJornadas, loading, error } = useJornadas(workspace)
   const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState(null)
   const [errors, setErrors] = useState({})
@@ -95,7 +96,7 @@ export default function Configuracoes() {
     }
     setSaving(true)
     try {
-      const salva = draft.id ? await atualizarJornada(draft.id, dados) : await criarJornada(dados)
+      const salva = draft.id ? await atualizarJornada(draft.id, dados) : await criarJornada({ ...dados, workspace })
       setJornadas((atual) => (draft.id ? atual.map((j) => (j.id === salva.id ? salva : j)) : [...atual, salva]))
       setStatus(`Jornada "${salva.nome}" salva.`)
       setDraft(null)
@@ -123,7 +124,7 @@ export default function Configuracoes() {
     <>
       <header className="hero">
         <h1>Configurações</h1>
-        <p>Cadastre as jornadas e o passo a passo de cada uma.</p>
+        <p>Cadastre as jornadas do workspace {nomeWorkspace(workspace)} e o passo a passo de cada uma.</p>
       </header>
 
       <section className="card">

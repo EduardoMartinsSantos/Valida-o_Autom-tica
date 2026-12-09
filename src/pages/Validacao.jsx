@@ -91,8 +91,8 @@ function PrintField({ numero, print, enviando, onFile, onRemove }) {
   )
 }
 
-export default function Validacao({ bateriaId, jornadaId, execucaoId, user, onNavigate }) {
-  const { jornadas, loading, error } = useJornadas()
+export default function Validacao({ bateriaId, jornadaId, execucaoId, user, workspace, onNavigate }) {
+  const { jornadas, loading, error } = useJornadas(workspace)
   const { data: bateria, loading: carregandoBateria } = useCarregar(
     () => api(`baterias/${bateriaId}`).then((d) => d.bateria),
     [bateriaId],

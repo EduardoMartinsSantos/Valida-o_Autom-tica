@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, apiBlob, useCarregar } from '../api.js'
 import { gerarZipBateria, nomePasta, statusBateria } from '../baterias.js'
 import { useJornadas } from '../jornadas.js'
+import PainelTempos from '../components/PainelTempos.jsx'
 import { nomeArquivoPdf } from '../pdf.js'
 import { escolherDestino, gravar, ZIP } from '../salvarArquivo.js'
 
@@ -17,12 +18,12 @@ const STATUS = {
 // Validada ou marcada como sem alteração: a jornada está resolvida na bateria.
 const resolvida = (execucao) => execucao?.status === 'concluida' || execucao?.status === 'sem_alteracao'
 
-export default function Bateria({ bateriaId, user, onNavigate }) {
+export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
   const { data: bateria, loading, error, recarregar } = useCarregar(
     () => api(`baterias/${bateriaId}`).then((d) => d.bateria),
     [bateriaId],
   )
-  const { jornadas, loading: carregandoJornadas, error: erroJornadas } = useJornadas()
+  const { jornadas, loading: carregandoJornadas, error: erroJornadas } = useJornadas(workspace)
   const [status, setStatus] = useState('')
   const [ocupado, setOcupado] = useState(null) // jornada (ou 'pasta'/'link') com ação em andamento
   const [link, setLink] = useState('')
@@ -184,6 +185,8 @@ export default function Bateria({ bateriaId, user, onNavigate }) {
         )}
         <p>Criada em {dataHora(bateria.criado_em)} por {bateria.criado_por}</p>
       </header>
+
+      <PainelTempos bateria={bateria} totalJornadas={linhas.length} />
 
       {stBateria.id === 'aguardando_upload' && (
         <section className="card card-destaque">

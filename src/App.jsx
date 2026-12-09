@@ -6,6 +6,7 @@ import Configuracoes from './pages/Configuracoes.jsx'
 import Inicio from './pages/Inicio.jsx'
 import Login from './pages/Login.jsx'
 import Validacao from './pages/Validacao.jsx'
+import { WORKSPACES } from './workspaces.js'
 
 const PAGES = {
   inicio: Inicio,
@@ -16,12 +17,23 @@ const PAGES = {
 
 // Páginas sem item próprio no menu destacam o item de origem.
 const MENU_ITEM = { bateria: 'inicio', validacao: 'inicio' }
+const WORKSPACE_KEY = 'validacao_workspace'
 
 export default function App() {
   // undefined = verificando sessão; null = deslogado.
   const [user, setUser] = useState(undefined)
   const [route, setRoute] = useState({ page: 'inicio', params: {} })
   const navigate = (page, params = {}) => setRoute({ page, params })
+  // Workspace escolhido fica salvo no navegador.
+  const [workspace, setWorkspace] = useState(() =>
+    (WORKSPACES.some((w) => w.id === localStorage.getItem(WORKSPACE_KEY)) ? localStorage.getItem(WORKSPACE_KEY) : 'solar'))
+
+  function trocarWorkspace(id) {
+    localStorage.setItem(WORKSPACE_KEY, id)
+    setWorkspace(id)
+    // Bateria e validação pertencem a um workspace: ao trocar, volta para a lista.
+    if (route.page !== 'configuracoes') navigate('inicio')
+  }
 
   useEffect(() => {
     api('me').then((d) => setUser(d.user ?? null)).catch(() => setUser(null))
@@ -46,7 +58,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <Sidebar active={MENU_ITEM[page] ?? page} onNavigate={navigate}
-        user={user} onLogout={handleLogout} />
+        user={user} onLogout={handleLogout} workspace={workspace} onWorkspace={trocarWorkspace} />
       <div className="app-content">
         <header className="topbar" aria-label="Usuário logado">
           <div className="topbar-user">
@@ -56,7 +68,8 @@ export default function App() {
           {user.admin && <span className="status-badge status-admin">Admin</span>}
         </header>
         <main className="layout">
-          <Page key={JSON.stringify(route)} {...route.params} user={user} onNavigate={navigate} />
+          <Page key={`${workspace}:${JSON.stringify(route)}`} {...route.params} user={user}
+            workspace={workspace} onNavigate={navigate} />
         </main>
       </div>
     </div>

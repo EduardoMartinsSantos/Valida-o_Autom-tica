@@ -1,11 +1,19 @@
 import { useState } from 'react'
 import { api, useCarregar } from '../api.js'
 import { statusBateria } from '../baterias.js'
+import { nomeWorkspace } from '../workspaces.js'
 
 const dataHora = (valor) => new Date(valor).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 
-export default function Inicio({ onNavigate }) {
-  const { data: baterias, loading, error } = useCarregar(() => api('baterias').then((d) => d.baterias))
+// Data local (AAAA-MM-DD), no mesmo formato do <input type="date">.
+const diaLocal = (valor) => new Date(valor).toLocaleDateString('sv-SE')
+
+export default function Inicio({ workspace, onNavigate }) {
+  const { data: baterias, loading, error } = useCarregar(
+    () => api(`baterias?workspace=${workspace}`).then((d) => d.baterias),
+    [workspace],
+  )
+  const [filtro, setFiltro] = useState({ nome: '', de: '', ate: '' })
   const [form, setForm] = useState(null) // { gml, abertoEm } quando o formulário está aberto
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
@@ -19,7 +27,7 @@ export default function Inicio({ onNavigate }) {
     setErro('')
     setSalvando(true)
     try {
-      const { bateria } = await api('baterias', { method: 'POST', body: { gml: form.gml } })
+      const { bateria } = await api('baterias', { method: 'POST', body: { gml: form.gml, workspace } })
       onNavigate('bateria', { bateriaId: bateria.id })
     } catch (err) {
       setErro(err.message)
@@ -27,11 +35,20 @@ export default function Inicio({ onNavigate }) {
     }
   }
 
+  // Filtro no navegador: nome contém o texto; data de criação dentro do intervalo (dias inclusivos).
+  const busca = filtro.nome.trim().toLowerCase()
+  const filtradas = (baterias ?? []).filter((b) => {
+    const dia = diaLocal(b.criado_em)
+    return (!busca || b.gml.toLowerCase().includes(busca))
+      && (!filtro.de || dia >= filtro.de)
+      && (!filtro.ate || dia <= filtro.ate)
+  })
+
   return (
     <>
       <header className="hero form-header-row">
         <div>
-          <h1>Baterias de validação</h1>
+          <h1>Baterias de validação · {nomeWorkspace(workspace)}</h1>
           <p>Cada bateria agrupa as validações de uma GML.</p>
         </div>
         {!form && (
@@ -68,6 +85,31 @@ export default function Inicio({ onNavigate }) {
         </form>
       )}
 
+      {!loading && !error && baterias.length > 0 && (
+        <section className="card filtros" aria-label="Filtrar baterias">
+          <div className="field">
+            <label htmlFor="filtro-nome">Nome</label>
+            <input id="filtro-nome" type="search" value={filtro.nome} placeholder="Buscar pela GML"
+              onChange={(e) => setFiltro((f) => ({ ...f, nome: e.target.value }))} />
+          </div>
+          <div className="field">
+            <label htmlFor="filtro-de">De</label>
+            <input id="filtro-de" type="date" value={filtro.de} max={filtro.ate || undefined}
+              onChange={(e) => setFiltro((f) => ({ ...f, de: e.target.value }))} />
+          </div>
+          <div className="field">
+            <label htmlFor="filtro-ate">Até</label>
+            <input id="filtro-ate" type="date" value={filtro.ate} min={filtro.de || undefined}
+              onChange={(e) => setFiltro((f) => ({ ...f, ate: e.target.value }))} />
+          </div>
+          {(filtro.nome || filtro.de || filtro.ate) && (
+            <button type="button" className="btn-limpar" onClick={() => setFiltro({ nome: '', de: '', ate: '' })}>
+              Limpar filtros
+            </button>
+          )}
+        </section>
+      )}
+
       {loading ? (
         <p className="muted">Carregando baterias...</p>
       ) : error ? (
@@ -76,9 +118,13 @@ export default function Inicio({ onNavigate }) {
         <section className="card">
           <p className="muted list-empty">Nenhuma bateria de validação criada.</p>
         </section>
+      ) : filtradas.length === 0 ? (
+        <section className="card">
+          <p className="muted list-empty">Nenhuma bateria encontrada com esses filtros.</p>
+        </section>
       ) : (
         <ul className="jornada-grid">
-          {baterias.map((b) => {
+          {filtradas.map((b) => {
             const percentual = b.total ? Math.round((b.concluidas / b.total) * 100) : 0
             const st = statusBateria(b)
             return (

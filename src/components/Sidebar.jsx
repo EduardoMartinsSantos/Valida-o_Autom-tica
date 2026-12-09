@@ -1,3 +1,5 @@
+import { WORKSPACES } from '../workspaces.js'
+
 function GearIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -31,7 +33,7 @@ function LogoutIcon() {
   )
 }
 
-export default function Sidebar({ active, onNavigate, user, onLogout }) {
+export default function Sidebar({ active, onNavigate, user, onLogout, workspace, onWorkspace }) {
   return (
     <nav className="sidebar" aria-label="Menu principal">
       <div className="sidebar-brand">MOps</div>
@@ -48,6 +50,20 @@ export default function Sidebar({ active, onNavigate, user, onLogout }) {
           <Icon />
         </button>
       ))}
+      <div className="sidebar-workspaces" role="group" aria-label="Workspace">
+        {WORKSPACES.map((w) => (
+          <button
+            key={w.id}
+            type="button"
+            className={`sidebar-workspace${workspace === w.id ? ' active' : ''}`}
+            onClick={() => onWorkspace(w.id)}
+            aria-pressed={workspace === w.id}
+            title={`Workspace ${w.nome}`}
+          >
+            {w.nome}
+          </button>
+        ))}
+      </div>
       <button
         type="button"
         className="sidebar-item sidebar-logout"

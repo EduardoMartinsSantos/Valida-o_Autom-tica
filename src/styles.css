@@ -456,12 +456,31 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
 
 @media (max-width: 640px) {
   .sidebar { width: 56px; }
+  .sidebar-workspace { width: 46px; }
   .layout { padding: 1rem 0.75rem 2rem; }
   .jornada-item { flex-direction: column; align-items: stretch; }
   .passo-fields { padding-left: 0.75rem; }
 }
 
-.sidebar-logout { margin-top: auto; }
+.sidebar-workspaces { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+
+.sidebar-workspace {
+  width: 56px;
+  padding: 0.4rem 0;
+  border: 1px solid #3b6488;
+  border-radius: 8px;
+  background: transparent;
+  color: #b9c8d8;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sidebar-workspace:hover { background: #2a5379; color: #fff; }
+.sidebar-workspace.active { background: #2c86cc; border-color: #2c86cc; color: #fff; }
+.sidebar-workspace:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.sidebar-logout { margin-top: 0.5rem; }
 
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
 
@@ -471,6 +490,45 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
 .login-card .field-error { margin: 0; }
 
 .field-label { font-weight: 600; }
+
+.indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem; }
+
+.indicador {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.85rem;
+  border: 1px solid #d8e0eb;
+  border-radius: 10px;
+  background: #f8fbff;
+}
+
+.indicador-titulo { color: #44505c; font-size: 0.85rem; font-weight: 600; }
+.indicador-valor { color: #1f3f5d; font-size: 1.4rem; }
+.indicador .muted { font-size: 0.8rem; }
+
+.grafico-titulo { margin: 1.25rem 0 0.75rem; font-size: 1.05rem; }
+.grafico-barras { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+
+.grafico-barras li {
+  display: grid;
+  grid-template-columns: minmax(120px, 30%) 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.15rem 0.25rem;
+  border-radius: 6px;
+}
+
+.grafico-barras li:hover { background: #eef5fd; }
+.barra-nome { color: #1f3f5d; font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barra-trilho { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+/* A maior barra ocupa o trilho menos o espaço do valor, que fica na ponta. */
+.barra { height: 18px; flex-shrink: 0; width: calc((100% - 7.5rem) * var(--proporcao)); background: #2c86cc; border-radius: 0 4px 4px 0; }
+.barra-valor { color: #44505c; font-size: 0.85rem; white-space: nowrap; }
+
+.filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
+.filtros .field { flex: 1 1 160px; }
+.filtros .field:first-child { flex: 2 1 220px; }
 
 .bateria-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 0.75rem; }
 

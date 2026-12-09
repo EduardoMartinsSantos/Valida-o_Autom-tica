@@ -8,19 +8,20 @@ export const atualizarJornada = (id, jornada) =>
 
 export const excluirJornada = (id) => api(`jornadas/${id}`, { method: 'DELETE' })
 
-export function useJornadas() {
+export function useJornadas(workspace) {
   const [jornadas, setJornadas] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let ativo = true
-    api('jornadas')
+    setLoading(true)
+    api(`jornadas?workspace=${workspace}`)
       .then((d) => ativo && setJornadas(d.jornadas))
       .catch((err) => ativo && setError(err.message))
       .finally(() => ativo && setLoading(false))
     return () => { ativo = false }
-  }, [])
+  }, [workspace])
 
   return { jornadas, setJornadas, loading, error }
 }

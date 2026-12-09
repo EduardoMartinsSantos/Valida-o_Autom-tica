@@ -13,7 +13,8 @@ create table if not exists validacao.jornadas (
   atualizado_em timestamptz not null default now()
 );
 
-create unique index if not exists jornadas_nome_key on validacao.jornadas (lower(nome));
+-- (O nome único passou a valer por workspace: índice no fim do arquivo.)
+drop index if exists validacao.jornadas_nome_key;
 
 -- Bloqueio de força bruta no login (por e-mail).
 create table if not exists validacao.login_falhas (
@@ -81,3 +82,12 @@ alter table validacao.jornadas add column if not exists extraordinaria boolean n
 -- Rascunho dos blocos da jornada extraordinária: [{ id, tipo: 'texto' | 'print', titulo, texto }].
 -- O print de cada bloco fica em execucao_prints com passo_id = id do bloco.
 alter table validacao.execucoes add column if not exists blocos jsonb;
+
+-- Workspaces Solar e TV: cada um com suas jornadas e baterias. O que já existia fica em Solar.
+alter table validacao.jornadas add column if not exists workspace text not null default 'solar';
+alter table validacao.baterias add column if not exists workspace text not null default 'solar';
+alter table validacao.jornadas drop constraint if exists jornadas_workspace_check;
+alter table validacao.jornadas add constraint jornadas_workspace_check check (workspace in ('solar', 'tv'));
+alter table validacao.baterias drop constraint if exists baterias_workspace_check;
+alter table validacao.baterias add constraint baterias_workspace_check check (workspace in ('solar', 'tv'));
+create unique index if not exists jornadas_workspace_nome_key on validacao.jornadas (workspace, lower(nome));

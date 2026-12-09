@@ -1,7 +1,7 @@
 import { query } from './db.js'
 import { HttpError } from './http.js'
 
-const COLUNAS = 'id, nome, descricao, passos, extraordinaria'
+const COLUNAS = 'id, nome, descricao, passos, extraordinaria, workspace'
 
 const texto = (value) => (typeof value === 'string' ? value.trim() : '')
 
@@ -41,17 +41,20 @@ function traduzErro(err) {
   return err
 }
 
-export async function listar() {
-  const { rows } = await query(`select ${COLUNAS} from validacao.jornadas order by criado_em`)
+export async function listar(workspace) {
+  const { rows } = await query(
+    `select ${COLUNAS} from validacao.jornadas where workspace = $1 order by criado_em`,
+    [workspace],
+  )
   return rows
 }
 
-export async function criar(jornada, user) {
+export async function criar(jornada, workspace, user) {
   try {
     const { rows } = await query(
-      `insert into validacao.jornadas (nome, descricao, passos, extraordinaria, criado_por, atualizado_por)
-       values ($1, $2, $3, $4, $5, $5) returning ${COLUNAS}`,
-      [jornada.nome, jornada.descricao, JSON.stringify(jornada.passos), jornada.extraordinaria, user.email],
+      `insert into validacao.jornadas (nome, descricao, passos, extraordinaria, workspace, criado_por, atualizado_por)
+       values ($1, $2, $3, $4, $5, $6, $6) returning ${COLUNAS}`,
+      [jornada.nome, jornada.descricao, JSON.stringify(jornada.passos), jornada.extraordinaria, workspace, user.email],
     )
     return rows[0]
   } catch (err) {

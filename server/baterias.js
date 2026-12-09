@@ -1,6 +1,7 @@
 import { query } from './db.js'
 import { HttpError } from './http.js'
 import { ehAdmin } from './session.js'
+import { parseWorkspace } from './workspace.js'
 
 // O PDF vem em base64 dentro do JSON; a Vercel limita o corpo a ~4,5 MB.
 const MAX_PDF_BYTES = 3 * 1024 * 1024
@@ -10,20 +11,24 @@ function traduzErro(err) {
   return err
 }
 
-export async function listarBaterias() {
+// Jornadas do workspace da bateria "b" (o total que a bateria precisa resolver).
+const JORNADAS_DA_BATERIA = '(select count(*) from validacao.jornadas j where j.workspace = b.workspace)'
+
+export async function listarBaterias(workspace) {
   const { rows } = await query(`
     select b.id, b.gml, b.criado_por, b.criado_em, b.link_pasta, b.finalizada_em,
       -- Bateria concluída fica congelada: total = validações registradas, não as jornadas atuais.
       (case when b.link_pasta is not null then count(e.id)
-            else (select count(*) from validacao.jornadas) end)::int as total,
+            else ${JORNADAS_DA_BATERIA} end)::int as total,
       (count(e.id) filter (where e.status = 'em_validacao'))::int as em_validacao,
       -- "concluidas" = resolvidas (validadas ou sem alteração); sem_alteracao separa as não validadas.
       (count(e.id) filter (where e.status in ('concluida', 'sem_alteracao')))::int as concluidas,
       (count(e.id) filter (where e.status = 'sem_alteracao'))::int as sem_alteracao
     from validacao.baterias b
     left join validacao.execucoes e on e.bateria_id = b.id
+    where b.workspace = $1
     group by b.id
-    order by b.criado_em desc`)
+    order by b.criado_em desc`, [workspace])
   return rows
 }
 
@@ -35,9 +40,11 @@ function parseGml(body) {
 
 export async function criarBateria(body, user) {
   const gml = parseGml(body)
+  const workspace = parseWorkspace(body?.workspace)
   const { rows } = await query(
-    'insert into validacao.baterias (gml, criado_por) values ($1, $2) returning id, gml, criado_por, criado_em',
-    [gml, user.name ?? user.email],
+    `insert into validacao.baterias (gml, workspace, criado_por) values ($1, $2, $3)
+     returning id, gml, workspace, criado_por, criado_em`,
+    [gml, workspace, user.name ?? user.email],
   )
   return rows[0]
 }
@@ -45,10 +52,10 @@ export async function criarBateria(body, user) {
 export async function obterBateria(id) {
   try {
     const { rows } = await query(
-      `select id, gml, criado_por, criado_em, link_pasta, finalizada_em, finalizada_por,
+      `select id, gml, workspace, criado_por, criado_em, link_pasta, finalizada_em, finalizada_por,
               (case when link_pasta is not null
                     then (select count(*) from validacao.execucoes e where e.bateria_id = b.id)
-                    else (select count(*) from validacao.jornadas) end)::int as total
+                    else ${JORNADAS_DA_BATERIA} end)::int as total
        from validacao.baterias b where id = $1`,
       [id],
     )
@@ -73,7 +80,7 @@ export async function iniciarExecucao(body, user) {
          (bateria_id, jornada_id, jornada_nome, status, responsavel_email, responsavel_nome)
        select b.id, j.id, j.nome, 'em_validacao', $3, $4
        from validacao.baterias b, validacao.jornadas j
-       where b.id = $1 and j.id = $2 and b.link_pasta is null
+       where b.id = $1 and j.id = $2 and j.workspace = b.workspace and b.link_pasta is null
        on conflict (bateria_id, jornada_id) do nothing
        returning id`,
       [bateriaId, jornadaId, user.email, user.name],
@@ -182,10 +189,10 @@ export async function salvarLinkPasta(id, body, user) {
          update validacao.baterias b
          set link_pasta = $2, finalizada_em = now(), finalizada_por = $3
          where b.id = $1 and b.link_pasta is null
-           and (select count(*) from validacao.jornadas) > 0
+           and ${JORNADAS_DA_BATERIA} > 0
            and (select count(*) from validacao.execucoes e
                 where e.bateria_id = b.id and e.status in ('concluida', 'sem_alteracao'))
-             = (select count(*) from validacao.jornadas)
+             = ${JORNADAS_DA_BATERIA}
          returning b.id
        ),
        prints as (
@@ -239,7 +246,7 @@ export async function marcarSemAlteracao(body, user) {
          (bateria_id, jornada_id, jornada_nome, status, responsavel_email, responsavel_nome, concluido_em)
        select b.id, j.id, j.nome, 'sem_alteracao', $3, $4, now()
        from validacao.baterias b, validacao.jornadas j
-       where b.id = $1 and j.id = $2 and b.link_pasta is null
+       where b.id = $1 and j.id = $2 and j.workspace = b.workspace and b.link_pasta is null
        on conflict (bateria_id, jornada_id) do nothing
        returning id`,
       [bateriaId, jornadaId, user.email, user.name],
