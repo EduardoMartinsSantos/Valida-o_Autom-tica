@@ -352,8 +352,6 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
 
 .print-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
 .print-acoes { display: flex; align-items: center; gap: 0.5rem; }
-.print-add { width: 34px; height: 34px; display: grid; place-items: center; color: #2c86cc; border-color: #9db7d3; }
-.print-add:hover:not(:disabled) { background: #eef5fd; border-color: #2c86cc; }
 
 .nao-concluido { display: grid; gap: 0.35rem; margin-top: 0.75rem; }
 .nao-concluido label { font-weight: 600; color: #7a5b00; }

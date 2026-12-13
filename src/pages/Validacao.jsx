@@ -38,7 +38,7 @@ function PrintDropzone({ numero, onFiles, autoFocus, temPrints }) {
   const inputRef = useRef(null)
   const zonaRef = useRef(null)
   const [dragging, setDragging] = useState(false)
-  // Aberta pelo "+": já recebe o foco, pronta para o Ctrl+V.
+  // Aberta pelo "Adicionar print": já recebe o foco, pronta para o Ctrl+V.
   useEffect(() => { if (autoFocus) zonaRef.current.focus() }, [autoFocus])
 
   function handlePaste(e) {
@@ -89,16 +89,7 @@ function PrintDropzone({ numero, onFiles, autoFocus, temPrints }) {
   )
 }
 
-function PlusIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  )
-}
-
-// Prints de um passo, em ordem. Sem print, mostra a área de colar; com prints, o "+" ao lado
+// Prints de um passo, em ordem. Sem print, mostra a área de colar; com prints, "Adicionar print" ao lado
 // de "Remover print" (do último) abre a área para o próximo.
 function PrintField({ numero, prints, enviando, onFiles, onRemove, children }) {
   const [adicionando, setAdicionando] = useState(false)
@@ -121,9 +112,8 @@ function PrintField({ numero, prints, enviando, onFiles, onRemove, children }) {
                   Remover print
                 </button>
                 {i === prints.length - 1 && !cheio && !adicionando && (
-                  <button type="button" className="icon-btn print-add" onClick={() => setAdicionando(true)}
-                    disabled={enviando} title="Adicionar outro print" aria-label={`Adicionar outro print ao passo ${numero}`}>
-                    <PlusIcon />
+                  <button type="button" className="btn-limpar" onClick={() => setAdicionando(true)} disabled={enviando}>
+                    Adicionar print
                   </button>
                 )}
               </div>
