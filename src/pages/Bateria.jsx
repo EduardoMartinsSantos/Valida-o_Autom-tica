@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, apiBlob, useCarregar } from '../api.js'
-import { gerarZipBateria, nomePasta, statusBateria } from '../baterias.js'
+import { gerarReport, gerarZipBateria, nomePasta, statusBateria } from '../baterias.js'
 import { useJornadas } from '../jornadas.js'
 import PainelTempos from '../components/PainelTempos.jsx'
 import { nomeArquivoPdf } from '../pdf.js'
@@ -28,6 +28,7 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
   const [ocupado, setOcupado] = useState(null) // jornada (ou 'pasta'/'link') com ação em andamento
   const [link, setLink] = useState('')
   const [gmlEditada, setGmlEditada] = useState(null) // texto em edição; null = fora de edição
+  const [reportCopiado, setReportCopiado] = useState(false)
 
   if (loading || carregandoJornadas) return <p className="muted">Carregando bateria...</p>
   if (error || erroJornadas || !bateria) {
@@ -100,6 +101,16 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
       await api(`baterias/${bateria.id}`, { method: 'DELETE' })
       onNavigate('inicio')
     })
+  }
+
+  async function copiarReport() {
+    try {
+      await navigator.clipboard.writeText(gerarReport(bateria.gml, linhas))
+      setReportCopiado(true)
+      setTimeout(() => setReportCopiado(false), 2000)
+    } catch {
+      setStatus('Não foi possível copiar. Selecione o texto do report e copie manualmente.')
+    }
   }
 
   function salvarGml(e) {
@@ -187,6 +198,18 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
       </header>
 
       <PainelTempos bateria={bateria} totalJornadas={linhas.length} />
+
+      {stBateria.id === 'aguardando_upload' && (
+        <section className="card">
+          <div className="form-header-row">
+            <h2>Report da bateria</h2>
+            <button type="button" className="btn-limpar" onClick={copiarReport}>
+              {reportCopiado ? 'Copiado!' : 'Copiar report'}
+            </button>
+          </div>
+          <pre className="report">{gerarReport(bateria.gml, linhas)}</pre>
+        </section>
+      )}
 
       {stBateria.id === 'aguardando_upload' && (
         <section className="card card-destaque">

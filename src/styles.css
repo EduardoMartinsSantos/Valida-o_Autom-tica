@@ -534,6 +534,17 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
 .barra { height: 18px; flex-shrink: 0; width: calc((100% - 7.5rem) * var(--proporcao)); background: #2c86cc; border-radius: 0 4px 4px 0; }
 .barra-valor { color: #44505c; font-size: 0.85rem; white-space: nowrap; }
 
+.report {
+  margin: 0.75rem 0 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid #d8e0eb;
+  border-radius: 8px;
+  background: #f8fbff;
+  font: inherit;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
 .filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
 .filtros .field { flex: 1 1 160px; }
 .filtros .field:first-child { flex: 2 1 220px; }
