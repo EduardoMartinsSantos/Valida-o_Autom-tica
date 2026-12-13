@@ -18,18 +18,20 @@ function traduzErro(err) {
 // Até 100 blocos (como os passos); o limite real é o PDF de 3 MB.
 const MAX_BLOCOS = 100
 const MAX_TEXTO = 20_000
+const MAX_PRINTS_POR_PASSO = 10
 
 // Só quem está validando mexe nos prints, e só em passos que existem na jornada
 // (na jornada extraordinária, em blocos de print salvos no rascunho).
+// Sem passoId (remoção pelo id do print), confere só a validação.
 async function exigirResponsavel(execucaoId, passoId, user) {
   const { rows } = await query(
     `select e.status, e.responsavel_email,
-            case when j.extraordinaria
+            $2::text is null or case when j.extraordinaria
               then exists (select 1 from jsonb_array_elements(coalesce(e.blocos, '[]')) b
                            where b->>'id' = $2 and b->>'tipo' = 'print')
               else exists (select 1 from jsonb_array_elements(j.passos) p where p->>'id' = $2)
             end as passo_existe
-     from validacao.execucoes e join validacao.jornadas j on j.id = e.jornada_id
+     from validacao.execucoes e left join validacao.jornadas j on j.id = e.jornada_id
      where e.id = $1`,
     [execucaoId, passoId],
   )
@@ -41,20 +43,25 @@ async function exigirResponsavel(execucaoId, passoId, user) {
   if (!execucao.passo_existe) throw new HttpError(404, 'Passo não encontrado nesta jornada.')
 }
 
-export async function listarPassosComPrint(execucaoId) {
+// Prints da validação, na ordem de envio: [{ id, passoId }].
+export async function listarPrints(execucaoId) {
   try {
-    const { rows } = await query('select passo_id from validacao.execucao_prints where execucao_id = $1', [execucaoId])
-    return rows.map((r) => r.passo_id)
+    const { rows } = await query(
+      `select id, passo_id from validacao.execucao_prints where execucao_id = $1
+       order by atualizado_em, id`,
+      [execucaoId],
+    )
+    return rows.map((r) => ({ id: r.id, passoId: r.passo_id }))
   } catch (err) {
     throw traduzErro(err)
   }
 }
 
-export async function obterPrint(execucaoId, passoId) {
+export async function obterPrint(execucaoId, printId) {
   try {
     const { rows } = await query(
-      'select imagem, tipo from validacao.execucao_prints where execucao_id = $1 and passo_id = $2',
-      [execucaoId, passoId],
+      'select imagem, tipo from validacao.execucao_prints where execucao_id = $1 and id = $2',
+      [execucaoId, printId],
     )
     if (!rows[0]) throw new HttpError(404, 'Print não encontrado.')
     return rows[0]
@@ -63,27 +70,33 @@ export async function obterPrint(execucaoId, passoId) {
   }
 }
 
-export async function salvarPrint(body, user) {
+// Adiciona um print ao passo (até MAX_PRINTS_POR_PASSO) e devolve o id dele.
+export async function adicionarPrint(body, user) {
   const { execucaoId, passoId, tipo } = body ?? {}
   const imagem = Buffer.from(typeof body?.imagemBase64 === 'string' ? body.imagemBase64 : '', 'base64')
   if (!FORMATOS[tipo]?.(imagem)) throw new HttpError(400, 'Imagem inválida (use JPEG ou PNG).')
   if (imagem.length > MAX_IMAGEM_BYTES) throw new HttpError(413, 'A imagem passou de 3 MB.')
   try {
     await exigirResponsavel(execucaoId, String(passoId ?? ''), user)
-    await query(
-      `insert into validacao.execucao_prints (execucao_id, passo_id, imagem, tipo) values ($1, $2, $3, $4)
-       on conflict (execucao_id, passo_id) do update set imagem = $3, tipo = $4, atualizado_em = now()`,
-      [execucaoId, passoId, imagem, tipo],
+    const { rows } = await query(
+      // clock_timestamp(): hora real do envio, que define a ordem dos prints do passo.
+      `insert into validacao.execucao_prints (execucao_id, passo_id, imagem, tipo, atualizado_em)
+       select $1::uuid, $2::text, $3::bytea, $4::text, clock_timestamp()
+       where (select count(*) from validacao.execucao_prints where execucao_id = $1::uuid and passo_id = $2::text) < $5::int
+       returning id`,
+      [execucaoId, passoId, imagem, tipo, MAX_PRINTS_POR_PASSO],
     )
+    if (!rows[0]) throw new HttpError(409, `Cada passo aceita até ${MAX_PRINTS_POR_PASSO} prints.`)
+    return rows[0].id
   } catch (err) {
     throw traduzErro(err)
   }
 }
 
-export async function removerPrint(execucaoId, passoId, user) {
+export async function removerPrint(execucaoId, printId, user) {
   try {
-    await exigirResponsavel(execucaoId, String(passoId ?? ''), user)
-    await query('delete from validacao.execucao_prints where execucao_id = $1 and passo_id = $2', [execucaoId, passoId])
+    await exigirResponsavel(execucaoId, null, user)
+    await query('delete from validacao.execucao_prints where execucao_id = $1 and id = $2', [execucaoId, printId])
   } catch (err) {
     throw traduzErro(err)
   }

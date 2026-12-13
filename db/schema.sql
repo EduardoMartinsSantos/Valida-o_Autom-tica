@@ -66,13 +66,14 @@ alter table validacao.execucoes add constraint execucoes_status_check
 
 -- Prints da validação. Ficam até o link da pasta ser salvo na bateria
 -- (ou somem ao liberar a validação, por cascade).
+-- Um passo pode ter vários prints, na ordem em que foram enviados (atualizado_em).
 create table if not exists validacao.execucao_prints (
+  id uuid primary key default gen_random_uuid(),
   execucao_id uuid not null references validacao.execucoes(id) on delete cascade,
   passo_id text not null,
   imagem bytea not null,
   tipo text not null,
-  atualizado_em timestamptz not null default now(),
-  primary key (execucao_id, passo_id)
+  atualizado_em timestamptz not null default now()
 );
 
 -- Jornada extraordinária: sem passo a passo fixo; quem valida monta a sequência de
@@ -91,3 +92,19 @@ alter table validacao.jornadas add constraint jornadas_workspace_check check (wo
 alter table validacao.baterias drop constraint if exists baterias_workspace_check;
 alter table validacao.baterias add constraint baterias_workspace_check check (workspace in ('solar', 'tv'));
 create unique index if not exists jornadas_workspace_nome_key on validacao.jornadas (workspace, lower(nome));
+
+-- Vários prints por passo: bancos criados antes tinham chave (execucao_id, passo_id).
+-- Ganha um id próprio como chave; só troca a chave uma vez.
+alter table validacao.execucao_prints add column if not exists id uuid not null default gen_random_uuid();
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.key_column_usage
+    where table_schema = 'validacao' and table_name = 'execucao_prints'
+      and constraint_name = 'execucao_prints_pkey' and column_name = 'id'
+  ) then
+    alter table validacao.execucao_prints drop constraint if exists execucao_prints_pkey;
+    alter table validacao.execucao_prints add constraint execucao_prints_pkey primary key (id);
+  end if;
+end $$;
+create index if not exists execucao_prints_passo_idx on validacao.execucao_prints (execucao_id, passo_id);

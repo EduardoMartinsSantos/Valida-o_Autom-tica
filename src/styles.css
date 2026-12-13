@@ -350,6 +350,7 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
 .print-dropzone:focus { outline: 2px solid #5e94d6; border-color: #5e94d6; background: #eef5fd; }
 .print-dropzone.dragging { border-color: #2c86cc; background: #eef5fd; }
 
+.print-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
 .print-preview { display: grid; gap: 0.5rem; justify-items: start; margin-top: 0.75rem; }
 
 .print-preview img {

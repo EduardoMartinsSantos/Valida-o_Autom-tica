@@ -7,6 +7,8 @@ import RichTextEditor from '../components/RichTextEditor.jsx'
 const MAX_PRINT_BYTES = 10 * 1024 * 1024
 // Limite do servidor (server/baterias.js).
 const MAX_PDF_BYTES = 3 * 1024 * 1024
+// Limite do servidor (server/prints.js).
+const MAX_PRINTS_POR_PASSO = 10
 
 function blobParaBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -17,8 +19,8 @@ function blobParaBase64(blob) {
   })
 }
 
-function imageFrom(dataTransfer) {
-  return [...(dataTransfer?.files ?? [])].find((f) => f.type.startsWith('image/')) ?? null
+function imagesFrom(dataTransfer) {
+  return [...(dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'))
 }
 
 function LampadaIcon() {
@@ -31,63 +33,75 @@ function LampadaIcon() {
   )
 }
 
-function PrintField({ numero, print, enviando, onFile, onRemove }) {
+// Prints de um passo: os já enviados, em ordem, e a área para adicionar mais.
+function PrintField({ numero, prints, enviando, onFiles, onRemove }) {
   const inputRef = useRef(null)
   const [dragging, setDragging] = useState(false)
 
   function handlePaste(e) {
     if (enviando) return
-    const file = imageFrom(e.clipboardData)
-    if (!file) return
+    const files = imagesFrom(e.clipboardData)
+    if (!files.length) return
     e.preventDefault()
-    onFile(file)
+    onFiles(files)
   }
 
   function handleDrop(e) {
     e.preventDefault()
     setDragging(false)
     if (enviando) return
-    const file = imageFrom(e.dataTransfer)
-    if (file) onFile(file)
-  }
-
-  if (enviando) return <p className="print-enviando" role="status">Salvando print...</p>
-
-  if (print) {
-    return (
-      <div className="print-preview">
-        <img src={print.url} alt={`Print do passo ${numero}`} />
-        <button type="button" className="btn-danger" onClick={onRemove}>Remover print</button>
-      </div>
-    )
+    const files = imagesFrom(e.dataTransfer)
+    if (files.length) onFiles(files)
   }
 
   return (
-    <div
-      className={`print-dropzone${dragging ? ' dragging' : ''}`}
-      tabIndex={0}
-      role="group"
-      aria-label={`Print do passo ${numero}: clique aqui e cole com Ctrl+V`}
-      onPaste={handlePaste}
-      onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={handleDrop}
-    >
-      <span>Clique aqui e cole o print (<kbd>Ctrl</kbd>+<kbd>V</kbd>) ou arraste a imagem.</span>
-      <button type="button" className="btn-limpar" onClick={() => inputRef.current.click()}>
-        Selecionar arquivo
-      </button>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(e) => {
-          if (e.target.files[0]) onFile(e.target.files[0])
-          e.target.value = ''
-        }}
-      />
-    </div>
+    <>
+      {prints.length > 0 && (
+        <ul className="print-lista">
+          {prints.map((p, i) => (
+            <li key={p.id} className="print-preview">
+              <img src={p.url} alt={`Print ${i + 1} do passo ${numero}`} />
+              <button type="button" className="btn-danger" onClick={() => onRemove(p.id)} disabled={enviando}>
+                Remover print
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {enviando ? (
+        <p className="print-enviando" role="status">Salvando print...</p>
+      ) : prints.length < MAX_PRINTS_POR_PASSO && (
+        <div
+          className={`print-dropzone${dragging ? ' dragging' : ''}`}
+          tabIndex={0}
+          role="group"
+          aria-label={`Print do passo ${numero}: clique aqui e cole com Ctrl+V`}
+          onPaste={handlePaste}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+        >
+          <span>
+            {prints.length ? 'Adicionar outro print: clique aqui e cole' : 'Clique aqui e cole o print'}
+            {' '}(<kbd>Ctrl</kbd>+<kbd>V</kbd>) ou arraste as imagens.
+          </span>
+          <button type="button" className="btn-limpar" onClick={() => inputRef.current.click()}>
+            Selecionar arquivos
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files.length) onFiles([...e.target.files])
+              e.target.value = ''
+            }}
+          />
+        </div>
+      )}
+    </>
   )
 }
 
@@ -98,7 +112,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     [bateriaId],
   )
   const jornada = jornadas.find((j) => j.id === jornadaId)
-  // passoId -> { blob, url }
+  // passoId -> [{ id, blob, url }], na ordem de envio
   const [prints, setPrints] = useState({})
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
@@ -114,7 +128,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
 
   const printsRef = useRef(prints)
   printsRef.current = prints
-  useEffect(() => () => Object.values(printsRef.current).forEach((p) => URL.revokeObjectURL(p.url)), [])
+  useEffect(() => () => Object.values(printsRef.current).flat().forEach((p) => URL.revokeObjectURL(p.url)), [])
 
   // Salva o rascunho dos blocos. Os envios vão em fila para chegarem na ordem certa.
   function salvarBlocosAgora() {
@@ -142,15 +156,17 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     let ativo = true
     const base = `prints?execucaoId=${encodeURIComponent(execucaoId)}`
     Promise.all([
-      api(base).then(({ passos }) => Promise.all(passos.map(async (passoId) => {
-        const blob = await apiBlob(`${base}&passoId=${encodeURIComponent(passoId)}`)
-        return [passoId, { blob, url: URL.createObjectURL(blob) }]
+      api(base).then((d) => Promise.all(d.prints.map(async ({ id, passoId }) => {
+        const blob = await apiBlob(`${base}&printId=${encodeURIComponent(id)}`)
+        return { id, passoId, blob, url: URL.createObjectURL(blob) }
       }))),
       api(`blocos?execucaoId=${encodeURIComponent(execucaoId)}`).then((d) => d.blocos),
     ])
       .then(([lista, salvos]) => {
-        if (!ativo) return lista.forEach(([, p]) => URL.revokeObjectURL(p.url))
-        setPrints(Object.fromEntries(lista))
+        if (!ativo) return lista.forEach((p) => URL.revokeObjectURL(p.url))
+        const porPasso = {}
+        for (const { passoId, ...p } of lista) (porPasso[passoId] ??= []).push(p)
+        setPrints(porPasso)
         blocosRef.current = salvos
         setBlocos(salvos)
       })
@@ -175,12 +191,13 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
   }
 
   const extraordinaria = jornada.extraordinaria
+  const printsDe = (passoId) => prints[passoId] ?? []
   // Itens a cumprir: os passos da jornada ou, na extraordinária, os blocos montados por quem valida.
   const itens = extraordinaria
     ? blocos.map((b) => (b.tipo === 'texto'
       ? { id: b.id, titulo: b.titulo?.trim() || 'Texto', feito: Boolean(b.titulo?.trim()) }
-      : { id: b.id, titulo: 'Print', feito: Boolean(prints[b.id]) }))
-    : jornada.passos.map((p) => ({ id: p.id, titulo: p.titulo, feito: Boolean(prints[p.id]) }))
+      : { id: b.id, titulo: 'Print', feito: printsDe(b.id).length > 0 }))
+    : jornada.passos.map((p) => ({ id: p.id, titulo: p.titulo, feito: printsDe(p.id).length > 0 }))
   const total = itens.length
   const concluidos = itens.filter((item) => item.feito).length
   const percentual = total ? Math.round((concluidos / total) * 100) : 0
@@ -189,13 +206,19 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
   const marcarEnvio = (passoId, ativo) => setEnviando((atual) => ({ ...atual, [passoId]: ativo }))
 
   // Comprime, salva no servidor e só então mostra: o print sobrevive a sair e voltar.
-  async function setPrint(passoId, file) {
-    if (!file.type.startsWith('image/')) {
-      setStatus('O arquivo precisa ser uma imagem.')
+  // Vários arquivos vão um de cada vez, na ordem em que foram escolhidos.
+  async function addPrints(passoId, files) {
+    const livres = MAX_PRINTS_POR_PASSO - printsDe(passoId).length
+    if (files.length > livres) {
+      setStatus(`Cada passo aceita até ${MAX_PRINTS_POR_PASSO} prints.`)
       return
     }
-    if (file.size > MAX_PRINT_BYTES) {
-      setStatus('A imagem passa de 10 MB.')
+    if (files.some((f) => !f.type.startsWith('image/'))) {
+      setStatus('Os arquivos precisam ser imagens.')
+      return
+    }
+    if (files.some((f) => f.size > MAX_PRINT_BYTES)) {
+      setStatus('Alguma imagem passa de 10 MB.')
       return
     }
     setStatus('')
@@ -203,15 +226,15 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     try {
       // O servidor só aceita print de bloco que já está no rascunho salvo.
       if (extraordinaria) await esperarBlocos()
-      const blob = await comprimirImagem(file)
-      await api('prints', {
-        method: 'PUT',
-        body: { execucaoId, passoId, tipo: blob.type, imagemBase64: await blobParaBase64(blob) },
-      })
-      setPrints((current) => {
-        if (current[passoId]) URL.revokeObjectURL(current[passoId].url)
-        return { ...current, [passoId]: { blob, url: URL.createObjectURL(blob) } }
-      })
+      for (const file of files) {
+        const blob = await comprimirImagem(file)
+        const { id } = await api('prints', {
+          method: 'POST',
+          body: { execucaoId, passoId, tipo: blob.type, imagemBase64: await blobParaBase64(blob) },
+        })
+        const novo = { id, blob, url: URL.createObjectURL(blob) }
+        setPrints((current) => ({ ...current, [passoId]: [...(current[passoId] ?? []), novo] }))
+      }
     } catch (err) {
       setStatus(`Print não salvo: ${err.message}`)
     } finally {
@@ -223,17 +246,17 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     setHintsAbertos((current) => ({ ...current, [passoId]: !current[passoId] }))
   }
 
-  async function removePrint(passoId) {
+  async function removePrint(passoId, printId) {
     setStatus('')
     marcarEnvio(passoId, true)
     try {
-      await api(`prints?execucaoId=${encodeURIComponent(execucaoId)}&passoId=${encodeURIComponent(passoId)}`, {
+      await api(`prints?execucaoId=${encodeURIComponent(execucaoId)}&printId=${encodeURIComponent(printId)}`, {
         method: 'DELETE',
       })
       setPrints((current) => {
-        const { [passoId]: removed, ...rest } = current
-        if (removed) URL.revokeObjectURL(removed.url)
-        return rest
+        const lista = current[passoId] ?? []
+        lista.filter((p) => p.id === printId).forEach((p) => URL.revokeObjectURL(p.url))
+        return { ...current, [passoId]: lista.filter((p) => p.id !== printId) }
       })
     } catch (err) {
       setStatus(`Não foi possível remover o print: ${err.message}`)
@@ -274,12 +297,12 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
 
   // O servidor apaga o print do bloco removido ao salvar o rascunho.
   function removeBloco(bloco, numero) {
-    const temConteudo = bloco.tipo === 'texto' ? bloco.titulo?.trim() || bloco.texto.trim() : prints[bloco.id]
+    const temConteudo = bloco.tipo === 'texto' ? bloco.titulo?.trim() || bloco.texto.trim() : printsDe(bloco.id).length
     if (temConteudo && !window.confirm(`Remover o registro ${numero}?`)) return
     mudarBlocos((lista) => lista.filter((b) => b.id !== bloco.id))
     setPrints((current) => {
-      const { [bloco.id]: removed, ...rest } = current
-      if (removed) URL.revokeObjectURL(removed.url)
+      const { [bloco.id]: removidos = [], ...rest } = current
+      removidos.forEach((p) => URL.revokeObjectURL(p.url))
       return rest
     })
   }
@@ -291,11 +314,12 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
         if (b.tipo === 'texto') {
           return b.titulo?.trim() ? [{ tipo: 'texto', titulo: b.titulo.trim(), texto: b.texto.trim() }] : []
         }
-        return prints[b.id] ? [{ tipo: 'print', blob: prints[b.id].blob }] : []
+        return printsDe(b.id).map((p) => ({ tipo: 'print', blob: p.blob }))
       })
     }
-    return jornada.passos.flatMap((p, i) =>
-      prints[p.id] ? [{ tipo: 'print', titulo: `${i + 1}. ${p.titulo}`, blob: prints[p.id].blob }] : [])
+    // O título do passo vai só acima do primeiro print dele.
+    return jornada.passos.flatMap((p, i) => printsDe(p.id).map((x, k) => (
+      { tipo: 'print', titulo: k === 0 ? `${i + 1}. ${p.titulo}` : undefined, blob: x.blob })))
   }
 
   // Abre o documento como ficará, sem concluir a validação.
@@ -419,10 +443,10 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
                         ) : (
                           <PrintField
                             numero={i + 1}
-                            print={prints[b.id]}
+                            prints={printsDe(b.id)}
                             enviando={Boolean(enviando[b.id])}
-                            onFile={(file) => setPrint(b.id, file)}
-                            onRemove={() => removePrint(b.id)}
+                            onFiles={(files) => addPrints(b.id, files)}
+                            onRemove={(printId) => removePrint(b.id, printId)}
                           />
                         )}
                       </li>
@@ -439,7 +463,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
             ) : (
               <ol className="validacao-passos">
                 {jornada.passos.map((p, i) => (
-                  <li key={p.id} id={`passo-${p.id}`} className={prints[p.id] ? 'done' : ''}>
+                  <li key={p.id} id={`passo-${p.id}`} className={printsDe(p.id).length ? 'done' : ''}>
                     <div className="validacao-passo-header">
                       <span className="passo-num">{i + 1}</span>
                       <h3>{p.titulo}</h3>
@@ -457,10 +481,10 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
                   )}
                   <PrintField
                     numero={i + 1}
-                    print={prints[p.id]}
+                    prints={printsDe(p.id)}
                     enviando={Boolean(enviando[p.id])}
-                    onFile={(file) => setPrint(p.id, file)}
-                    onRemove={() => removePrint(p.id)}
+                    onFiles={(files) => addPrints(p.id, files)}
+                    onRemove={(printId) => removePrint(p.id, printId)}
                   />
                 </li>
               ))}
@@ -480,7 +504,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
               Os prints ficam salvos: você pode sair e continuar depois.
               {!completo && (extraordinaria
                 ? ' Adicione pelo menos um registro e preencha todos (texto precisa de título) para finalizar.'
-                : ' Anexe o print de todos os passos para finalizar.')}
+                : ' Anexe pelo menos um print em cada passo para finalizar.')}
             </p>
             {status && <p className="status" role="status">{status}</p>}
           </section>
