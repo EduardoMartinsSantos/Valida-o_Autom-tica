@@ -157,3 +157,48 @@ export async function salvarBlocos(body, user) {
     throw traduzErro(err)
   }
 }
+
+const MAX_MOTIVO = 2000
+
+// Valida os passos não concluídos: { passoId: motivo }. Motivo vazio = marcado, ainda sem texto.
+function parseNaoConcluidos(valor) {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor) || Object.keys(valor).length > MAX_BLOCOS) {
+    throw new HttpError(400, 'Passos não concluídos inválidos.')
+  }
+  for (const [passoId, motivo] of Object.entries(valor)) {
+    if (passoId.length > 64 || typeof motivo !== 'string' || motivo.length > MAX_MOTIVO) {
+      throw new HttpError(400, `O motivo precisa ter até ${MAX_MOTIVO} caracteres.`)
+    }
+  }
+  return valor
+}
+
+export async function obterNaoConcluidos(execucaoId) {
+  try {
+    const { rows } = await query('select nao_concluidos from validacao.execucoes where id = $1', [execucaoId])
+    if (!rows[0]) throw new HttpError(404, 'Validação não encontrada.')
+    return rows[0].nao_concluidos ?? {}
+  } catch (err) {
+    throw traduzErro(err)
+  }
+}
+
+// Só quem está validando, só em jornada com passo a passo e só com passos que existem na jornada.
+export async function salvarNaoConcluidos(body, user) {
+  const naoConcluidos = parseNaoConcluidos(body?.naoConcluidos)
+  try {
+    const { rowCount } = await query(
+      `update validacao.execucoes e set nao_concluidos = $3
+       from validacao.jornadas j
+       where e.id = $1 and e.status = 'em_validacao' and e.responsavel_email = $2
+         and j.id = e.jornada_id and not j.extraordinaria
+         and not exists (
+           select 1 from jsonb_object_keys($3::jsonb) k
+           where k not in (select p->>'id' from jsonb_array_elements(j.passos) p))`,
+      [body?.execucaoId, user.email, JSON.stringify(naoConcluidos)],
+    )
+    if (!rowCount) throw new HttpError(409, 'Esta validação não está mais em andamento com você (ou o passo não existe).')
+  } catch (err) {
+    throw traduzErro(err)
+  }
+}

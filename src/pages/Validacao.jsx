@@ -33,13 +33,15 @@ function LampadaIcon() {
   )
 }
 
-// Prints de um passo: os já enviados, em ordem, e a área para adicionar mais.
-function PrintField({ numero, prints, enviando, onFiles, onRemove }) {
+// Área para colar, arrastar ou selecionar prints.
+function PrintDropzone({ numero, onFiles, autoFocus, temPrints }) {
   const inputRef = useRef(null)
+  const zonaRef = useRef(null)
   const [dragging, setDragging] = useState(false)
+  // Aberta pelo "+": já recebe o foco, pronta para o Ctrl+V.
+  useEffect(() => { if (autoFocus) zonaRef.current.focus() }, [autoFocus])
 
   function handlePaste(e) {
-    if (enviando) return
     const files = imagesFrom(e.clipboardData)
     if (!files.length) return
     e.preventDefault()
@@ -49,9 +51,62 @@ function PrintField({ numero, prints, enviando, onFiles, onRemove }) {
   function handleDrop(e) {
     e.preventDefault()
     setDragging(false)
-    if (enviando) return
     const files = imagesFrom(e.dataTransfer)
     if (files.length) onFiles(files)
+  }
+
+  return (
+    <div
+      className={`print-dropzone${dragging ? ' dragging' : ''}`}
+      tabIndex={0}
+      role="group"
+      aria-label={`Print do passo ${numero}: clique aqui e cole com Ctrl+V`}
+      onPaste={handlePaste}
+      onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={handleDrop}
+      ref={zonaRef}
+    >
+      <span>
+        {temPrints ? 'Cole o próximo print' : 'Clique aqui e cole o print'}
+        {' '}(<kbd>Ctrl</kbd>+<kbd>V</kbd>) ou arraste as imagens.
+      </span>
+      <button type="button" className="btn-limpar" onClick={() => inputRef.current.click()}>
+        Selecionar arquivos
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files.length) onFiles([...e.target.files])
+          e.target.value = ''
+        }}
+      />
+    </div>
+  )
+}
+
+function PlusIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+// Prints de um passo, em ordem. Sem print, mostra a área de colar; com prints, o "+" ao lado
+// de "Remover print" (do último) abre a área para o próximo.
+function PrintField({ numero, prints, enviando, onFiles, onRemove, children }) {
+  const [adicionando, setAdicionando] = useState(false)
+  const cheio = prints.length >= MAX_PRINTS_POR_PASSO
+
+  function enviar(files) {
+    setAdicionando(false)
+    onFiles(files)
   }
 
   return (
@@ -61,48 +116,80 @@ function PrintField({ numero, prints, enviando, onFiles, onRemove }) {
           {prints.map((p, i) => (
             <li key={p.id} className="print-preview">
               <img src={p.url} alt={`Print ${i + 1} do passo ${numero}`} />
-              <button type="button" className="btn-danger" onClick={() => onRemove(p.id)} disabled={enviando}>
-                Remover print
-              </button>
+              <div className="print-acoes">
+                <button type="button" className="btn-danger" onClick={() => onRemove(p.id)} disabled={enviando}>
+                  Remover print
+                </button>
+                {i === prints.length - 1 && !cheio && !adicionando && (
+                  <button type="button" className="icon-btn print-add" onClick={() => setAdicionando(true)}
+                    disabled={enviando} title="Adicionar outro print" aria-label={`Adicionar outro print ao passo ${numero}`}>
+                    <PlusIcon />
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
       )}
       {enviando ? (
         <p className="print-enviando" role="status">Salvando print...</p>
-      ) : prints.length < MAX_PRINTS_POR_PASSO && (
-        <div
-          className={`print-dropzone${dragging ? ' dragging' : ''}`}
-          tabIndex={0}
-          role="group"
-          aria-label={`Print do passo ${numero}: clique aqui e cole com Ctrl+V`}
-          onPaste={handlePaste}
-          onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-        >
-          <span>
-            {prints.length ? 'Adicionar outro print: clique aqui e cole' : 'Clique aqui e cole o print'}
-            {' '}(<kbd>Ctrl</kbd>+<kbd>V</kbd>) ou arraste as imagens.
-          </span>
-          <button type="button" className="btn-limpar" onClick={() => inputRef.current.click()}>
-            Selecionar arquivos
-          </button>
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files.length) onFiles([...e.target.files])
-              e.target.value = ''
-            }}
-          />
-        </div>
+      ) : prints.length === 0 ? (
+        <>
+          <PrintDropzone numero={numero} onFiles={enviar} />
+          {children}
+        </>
+      ) : adicionando && (
+        <>
+          <PrintDropzone numero={numero} onFiles={enviar} autoFocus temPrints />
+          <div className="form-actions">
+            <button type="button" className="btn-limpar" onClick={() => setAdicionando(false)}>Cancelar</button>
+          </div>
+        </>
       )}
     </>
   )
+}
+
+// Rascunho guardado no servidor. Os envios vão em fila (chegam na ordem certa); a digitação
+// só é enviada depois de uma pausa, e o que ainda estiver aguardando vai ao sair da tela.
+function useRascunho(inicial, enviar, onErro) {
+  const [valor, setValor] = useState(inicial)
+  const valorRef = useRef(valor)
+  const timerRef = useRef(null)
+  const filaRef = useRef(Promise.resolve())
+
+  function salvarAgora() {
+    clearTimeout(timerRef.current)
+    timerRef.current = null
+    const atual = valorRef.current
+    filaRef.current = filaRef.current.catch(() => {}).then(() => enviar(atual))
+    filaRef.current.catch(onErro)
+    return filaRef.current
+  }
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (timerRef.current) salvarAgora() }, [])
+
+  return {
+    valor,
+    // Valor vindo do servidor: só mostra, não reenvia.
+    carregar(novo) {
+      valorRef.current = novo
+      setValor(novo)
+    },
+    mudar(mudanca, { atraso = 0 } = {}) {
+      valorRef.current = mudanca(valorRef.current)
+      setValor(valorRef.current)
+      if (!atraso) return salvarAgora()
+      clearTimeout(timerRef.current)
+      timerRef.current = setTimeout(salvarAgora, atraso)
+    },
+    // Espera estar salvo (envia já o que aguardava a pausa da digitação).
+    esperar() {
+      if (timerRef.current) salvarAgora()
+      return filaRef.current
+    },
+  }
 }
 
 export default function Validacao({ bateriaId, jornadaId, execucaoId, user, workspace, onNavigate }) {
@@ -120,36 +207,24 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
   const [carregandoPrints, setCarregandoPrints] = useState(true)
   const [enviando, setEnviando] = useState({}) // passoId -> true enquanto salva/remove
   // Jornada extraordinária: blocos de texto e print, na ordem do documento.
-  const [blocos, setBlocos] = useState([])
-  const blocosRef = useRef(blocos)
-  const timerBlocosRef = useRef(null)
-  const filaBlocosRef = useRef(Promise.resolve())
+  const rascunhoBlocos = useRascunho(
+    [],
+    (lista) => api('blocos', { method: 'PUT', body: { execucaoId, blocos: lista } }),
+    (err) => setStatus(`Registros não salvos: ${err.message}`),
+  )
+  const blocos = rascunhoBlocos.valor
   const blocoNovoRef = useRef(null)
+  // Passos não concluídos: { passoId: motivo }, no lugar do print.
+  const rascunhoNaoConcluidos = useRascunho(
+    {},
+    (mapa) => api('nao-concluidos', { method: 'PUT', body: { execucaoId, naoConcluidos: mapa } }),
+    (err) => setStatus(`Comentário não salvo: ${err.message}`),
+  )
+  const naoConcluidos = rascunhoNaoConcluidos.valor
 
   const printsRef = useRef(prints)
   printsRef.current = prints
   useEffect(() => () => Object.values(printsRef.current).flat().forEach((p) => URL.revokeObjectURL(p.url)), [])
-
-  // Salva o rascunho dos blocos. Os envios vão em fila para chegarem na ordem certa.
-  function salvarBlocosAgora() {
-    clearTimeout(timerBlocosRef.current)
-    timerBlocosRef.current = null
-    const lista = blocosRef.current
-    filaBlocosRef.current = filaBlocosRef.current
-      .catch(() => {})
-      .then(() => api('blocos', { method: 'PUT', body: { execucaoId, blocos: lista } }))
-    filaBlocosRef.current.catch((err) => setStatus(`Registros não salvos: ${err.message}`))
-    return filaBlocosRef.current
-  }
-
-  // Espera o rascunho estar salvo (envia já o que estiver aguardando a digitação).
-  function esperarBlocos() {
-    if (timerBlocosRef.current) salvarBlocosAgora()
-    return filaBlocosRef.current
-  }
-
-  // Ao sair da tela, não perde o texto que ainda aguardava para ser salvo.
-  useEffect(() => () => { if (timerBlocosRef.current) salvarBlocosAgora() }, [])
 
   // Recupera os prints já salvos desta validação (rascunho no servidor).
   useEffect(() => {
@@ -161,18 +236,20 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
         return { id, passoId, blob, url: URL.createObjectURL(blob) }
       }))),
       api(`blocos?execucaoId=${encodeURIComponent(execucaoId)}`).then((d) => d.blocos),
+      api(`nao-concluidos?execucaoId=${encodeURIComponent(execucaoId)}`).then((d) => d.naoConcluidos),
     ])
-      .then(([lista, salvos]) => {
+      .then(([lista, salvos, marcados]) => {
         if (!ativo) return lista.forEach((p) => URL.revokeObjectURL(p.url))
         const porPasso = {}
         for (const { passoId, ...p } of lista) (porPasso[passoId] ??= []).push(p)
         setPrints(porPasso)
-        blocosRef.current = salvos
-        setBlocos(salvos)
+        rascunhoBlocos.carregar(salvos)
+        rascunhoNaoConcluidos.carregar(marcados)
       })
       .catch((err) => ativo && setStatus(`Não foi possível carregar os prints salvos: ${err.message}`))
       .finally(() => ativo && setCarregandoPrints(false))
     return () => { ativo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [execucaoId])
 
   if (loading || carregandoBateria || carregandoPrints) return <p className="muted">Carregando validação...</p>
@@ -197,7 +274,12 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     ? blocos.map((b) => (b.tipo === 'texto'
       ? { id: b.id, titulo: b.titulo?.trim() || 'Texto', feito: Boolean(b.titulo?.trim()) }
       : { id: b.id, titulo: 'Print', feito: printsDe(b.id).length > 0 }))
-    : jornada.passos.map((p) => ({ id: p.id, titulo: p.titulo, feito: printsDe(p.id).length > 0 }))
+    : jornada.passos.map((p) => {
+      // Marcado como não concluído: resolve o passo quando o motivo está preenchido.
+      const naoConcluido = p.id in naoConcluidos
+      const feito = naoConcluido ? Boolean(naoConcluidos[p.id].trim()) : printsDe(p.id).length > 0
+      return { id: p.id, titulo: p.titulo, feito, naoConcluido }
+    })
   const total = itens.length
   const concluidos = itens.filter((item) => item.feito).length
   const percentual = total ? Math.round((concluidos / total) * 100) : 0
@@ -225,7 +307,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     marcarEnvio(passoId, true)
     try {
       // O servidor só aceita print de bloco que já está no rascunho salvo.
-      if (extraordinaria) await esperarBlocos()
+      if (extraordinaria) await rascunhoBlocos.esperar()
       for (const file of files) {
         const blob = await comprimirImagem(file)
         const { id } = await api('prints', {
@@ -265,12 +347,18 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     }
   }
 
-  function mudarBlocos(mudar, { atraso = 0 } = {}) {
-    blocosRef.current = mudar(blocosRef.current)
-    setBlocos(blocosRef.current)
-    if (!atraso) return salvarBlocosAgora()
-    clearTimeout(timerBlocosRef.current)
-    timerBlocosRef.current = setTimeout(salvarBlocosAgora, atraso)
+  const mudarBlocos = rascunhoBlocos.mudar
+
+  function marcarNaoConcluido(passoId) {
+    rascunhoNaoConcluidos.mudar((mapa) => ({ ...mapa, [passoId]: '' }))
+  }
+
+  function mudarMotivo(passoId, motivo) {
+    rascunhoNaoConcluidos.mudar((mapa) => ({ ...mapa, [passoId]: motivo }), { atraso: 800 })
+  }
+
+  function desfazerNaoConcluido(passoId) {
+    rascunhoNaoConcluidos.mudar(({ [passoId]: removido, ...resto }) => resto)
   }
 
   // Digitação: salva o rascunho só depois de uma pausa.
@@ -317,9 +405,15 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
         return printsDe(b.id).map((p) => ({ tipo: 'print', blob: p.blob }))
       })
     }
-    // O título do passo vai só acima do primeiro print dele.
-    return jornada.passos.flatMap((p, i) => printsDe(p.id).map((x, k) => (
-      { tipo: 'print', titulo: k === 0 ? `${i + 1}. ${p.titulo}` : undefined, blob: x.blob })))
+    // O título do passo vai só acima do primeiro print dele; o passo não concluído leva o motivo.
+    return jornada.passos.flatMap((p, i) => {
+      const titulo = `${i + 1}. ${p.titulo}`
+      if (p.id in naoConcluidos) {
+        const motivo = naoConcluidos[p.id].trim()
+        return motivo ? [{ tipo: 'texto', titulo, texto: `Passo não concluído. Motivo: ${motivo}` }] : []
+      }
+      return printsDe(p.id).map((x, k) => ({ tipo: 'print', titulo: k === 0 ? titulo : undefined, blob: x.blob }))
+    })
   }
 
   // Abre o documento como ficará, sem concluir a validação.
@@ -345,7 +439,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     setStatus('')
     setSaving(true)
     try {
-      if (extraordinaria) await esperarBlocos()
+      await Promise.all([rascunhoBlocos.esperar(), rascunhoNaoConcluidos.esperar()])
       const pdf = await gerarPdfValidacao({ jornada, itens: itensDoPdf(), usuario: user, data, gml: bateria.gml })
       if (pdf.size > MAX_PDF_BYTES) {
         setStatus('O PDF passou de 3 MB. Use prints menores ou recortados.')
@@ -356,7 +450,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
         body: {
           pdfBase64: await blobParaBase64(pdf),
           progresso: {
-            passos: itens.map((item) => ({ id: item.id, titulo: item.titulo, concluido: item.feito })),
+            passos: itens.map((item) => ({ id: item.id, titulo: item.titulo, concluido: item.feito && !item.naoConcluido })),
           },
         },
       })
@@ -463,7 +557,8 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
             ) : (
               <ol className="validacao-passos">
                 {jornada.passos.map((p, i) => (
-                  <li key={p.id} id={`passo-${p.id}`} className={printsDe(p.id).length ? 'done' : ''}>
+                  <li key={p.id} id={`passo-${p.id}`}
+                    className={itens[i].naoConcluido ? (itens[i].feito ? 'nao-feito' : '') : itens[i].feito ? 'done' : ''}>
                     <div className="validacao-passo-header">
                       <span className="passo-num">{i + 1}</span>
                       <h3>{p.titulo}</h3>
@@ -479,13 +574,39 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
                   {p.hint && hintsAbertos[p.id] && (
                     <p id={`hint-${p.id}`} className="validacao-hint">{p.hint}</p>
                   )}
-                  <PrintField
-                    numero={i + 1}
-                    prints={printsDe(p.id)}
-                    enviando={Boolean(enviando[p.id])}
-                    onFiles={(files) => addPrints(p.id, files)}
-                    onRemove={(printId) => removePrint(p.id, printId)}
-                  />
+                  {p.id in naoConcluidos ? (
+                    <div className="nao-concluido">
+                      <label htmlFor={`motivo-${p.id}`}>Passo não concluído: motivo</label>
+                      <textarea
+                        id={`motivo-${p.id}`}
+                        rows={3}
+                        value={naoConcluidos[p.id]}
+                        maxLength={2000}
+                        onChange={(e) => mudarMotivo(p.id, e.target.value)}
+                        placeholder="Explique por que este passo não pôde ser validado"
+                        autoFocus={!naoConcluidos[p.id]}
+                      />
+                      <div className="form-actions">
+                        <button type="button" className="btn-limpar" onClick={() => desfazerNaoConcluido(p.id)}>
+                          Desfazer
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <PrintField
+                      numero={i + 1}
+                      prints={printsDe(p.id)}
+                      enviando={Boolean(enviando[p.id])}
+                      onFiles={(files) => addPrints(p.id, files)}
+                      onRemove={(printId) => removePrint(p.id, printId)}
+                    >
+                      <div className="form-actions">
+                        <button type="button" className="btn-limpar" onClick={() => marcarNaoConcluido(p.id)}>
+                          Passo não concluído
+                        </button>
+                      </div>
+                    </PrintField>
+                  )}
                 </li>
               ))}
             </ol>
@@ -504,7 +625,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
               Os prints ficam salvos: você pode sair e continuar depois.
               {!completo && (extraordinaria
                 ? ' Adicione pelo menos um registro e preencha todos (texto precisa de título) para finalizar.'
-                : ' Anexe pelo menos um print em cada passo para finalizar.')}
+                : ' Anexe pelo menos um print em cada passo (ou marque como não concluído, com o motivo) para finalizar.')}
             </p>
             {status && <p className="status" role="status">{status}</p>}
           </section>
@@ -522,11 +643,15 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
             </div>
             <ul className="checklist">
               {itens.map((item, i) => (
-                <li key={item.id} className={item.feito ? 'done' : ''}>
+                <li key={item.id} className={item.feito ? (item.naoConcluido ? 'nao-feito' : 'done') : ''}>
                   <a href={`#passo-${item.id}`}>
-                    <span className="check" aria-hidden="true">{item.feito ? '✓' : i + 1}</span>
+                    <span className="check" aria-hidden="true">
+                      {item.feito ? (item.naoConcluido ? '!' : '✓') : i + 1}
+                    </span>
                     <span>{item.titulo}</span>
-                    <span className="check-status">{item.feito ? 'Concluído' : 'Pendente'}</span>
+                    <span className="check-status">
+                      {item.feito ? (item.naoConcluido ? 'Não concluído' : 'Concluído') : 'Pendente'}
+                    </span>
                   </a>
                 </li>
               ))}

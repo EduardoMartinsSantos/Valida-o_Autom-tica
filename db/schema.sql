@@ -108,3 +108,7 @@ begin
   end if;
 end $$;
 create index if not exists execucao_prints_passo_idx on validacao.execucao_prints (execucao_id, passo_id);
+
+-- Passos marcados como "não concluídos" na validação, com o motivo: { passoId: motivo }.
+-- O comentário entra no lugar do print e libera o passo sem validar.
+alter table validacao.execucoes add column if not exists nao_concluidos jsonb;
