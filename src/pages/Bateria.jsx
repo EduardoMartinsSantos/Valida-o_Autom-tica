@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, apiBlob, useCarregar } from '../api.js'
-import { gerarReport, gerarZipBateria, nomePasta, statusBateria } from '../baterias.js'
+import { gerarZipBateria, montarReport, nomePasta, reportHtml, reportTexto, statusBateria } from '../baterias.js'
 import { useJornadas } from '../jornadas.js'
 import PainelTempos from '../components/PainelTempos.jsx'
 import { nomeArquivoPdf } from '../pdf.js'
@@ -105,7 +105,12 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
 
   async function copiarReport() {
     try {
-      await navigator.clipboard.writeText(gerarReport(bateria.gml, linhas))
+      // HTML cola formatado (negrito/itálico); o texto fica de reserva para onde não aceita HTML.
+      const report = montarReport(linhas)
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([reportHtml(bateria.gml, report)], { type: 'text/html' }),
+        'text/plain': new Blob([reportTexto(bateria.gml, report)], { type: 'text/plain' }),
+      })])
       setReportCopiado(true)
       setTimeout(() => setReportCopiado(false), 2000)
     } catch {
@@ -207,7 +212,19 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
               {reportCopiado ? 'Copiado!' : 'Copiar report'}
             </button>
           </div>
-          <pre className="report">{gerarReport(bateria.gml, linhas)}</pre>
+          <div className="report">
+            <p># {bateria.gml}</p>
+            {montarReport(linhas).map((j, i) => (
+              <p key={i}>
+                <strong>{j.nome}:</strong>
+                {j.semAlteracao ? (
+                  <><br />⚪ Sem alteração (não validada)</>
+                ) : j.passos.map((p, k) => (
+                  <span key={k}><br />{p.concluido ? '🟢' : '🔴'} <em>{p.titulo}</em></span>
+                ))}
+              </p>
+            ))}
+          </div>
         </section>
       )}
 

@@ -540,10 +540,11 @@ input:focus, textarea:focus { outline: 2px solid #5e94d6; border-color: #5e94d6;
   border: 1px solid #d8e0eb;
   border-radius: 8px;
   background: #f8fbff;
-  font: inherit;
   line-height: 1.6;
-  white-space: pre-wrap;
 }
+
+.report p { margin: 0; }
+.report p + p { margin-top: 1rem; }
 
 .filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
 .filtros .field { flex: 1 1 160px; }
