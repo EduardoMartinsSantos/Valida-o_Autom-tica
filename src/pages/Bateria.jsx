@@ -217,9 +217,7 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
             {montarReport(linhas).map((j, i) => (
               <p key={i}>
                 <strong>{j.nome}:</strong>
-                {j.semAlteracao ? (
-                  <><br />⚪ Sem alteração (não validada)</>
-                ) : j.passos.map((p, k) => (
+                {j.passos.map((p, k) => (
                   <span key={k}><br />{p.concluido ? '🟢' : '🔴'} <em>{p.titulo}</em></span>
                 ))}
               </p>
