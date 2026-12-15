@@ -39,21 +39,11 @@ export function montarReport(linhas) {
 
 const bolinha = (passo) => (passo.concluido ? '🟢' : '🔴')
 
-// Texto com marcação markdown (**negrito**, *itálico*), para onde não aceita HTML.
+// Texto no padrão do WhatsApp: *negrito* no nome da jornada, _itálico_ nos passos.
 export function reportTexto(gml, report) {
   const blocos = report.map((j) => [
-    `**${j.nome}:**`,
-    ...j.passos.map((p) => `${bolinha(p)} *${p.titulo}*`),
+    `*${j.nome}:*`,
+    ...j.passos.map((p) => `${bolinha(p)} _${p.titulo}_`),
   ].join('\n'))
   return [`# ${gml}`, ...blocos].join('\n\n')
-}
-
-const escapar = (texto) => texto.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-
-// HTML para colar formatado (Teams, Outlook).
-export function reportHtml(gml, report) {
-  const blocos = report.map((j) => `<p><strong>${escapar(j.nome)}:</strong><br>${
-    j.passos.map((p) => `${bolinha(p)} <em>${escapar(p.titulo)}</em>`).join('<br>')
-  }</p>`)
-  return [`<p>${escapar(`# ${gml}`)}</p>`, ...blocos].join('')
 }

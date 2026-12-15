@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, apiBlob, useCarregar } from '../api.js'
-import { gerarZipBateria, montarReport, nomePasta, reportHtml, reportTexto, statusBateria } from '../baterias.js'
+import { gerarZipBateria, montarReport, nomePasta, reportTexto, statusBateria } from '../baterias.js'
 import { useJornadas } from '../jornadas.js'
 import PainelTempos from '../components/PainelTempos.jsx'
 import { nomeArquivoPdf } from '../pdf.js'
@@ -105,12 +105,8 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
 
   async function copiarReport() {
     try {
-      // HTML cola formatado (negrito/itálico); o texto fica de reserva para onde não aceita HTML.
-      const report = montarReport(linhas)
-      await navigator.clipboard.write([new ClipboardItem({
-        'text/html': new Blob([reportHtml(bateria.gml, report)], { type: 'text/html' }),
-        'text/plain': new Blob([reportTexto(bateria.gml, report)], { type: 'text/plain' }),
-      })])
+      // Só texto, com a marcação do WhatsApp (*negrito*, _itálico_).
+      await navigator.clipboard.writeText(reportTexto(bateria.gml, montarReport(linhas)))
       setReportCopiado(true)
       setTimeout(() => setReportCopiado(false), 2000)
     } catch {
@@ -204,7 +200,8 @@ export default function Bateria({ bateriaId, user, workspace, onNavigate }) {
 
       <PainelTempos bateria={bateria} totalJornadas={linhas.length} />
 
-      {stBateria.id === 'aguardando_upload' && (
+      {/* Também na bateria concluída: os passos de cada validação continuam salvos após o link. */}
+      {(stBateria.id === 'aguardando_upload' || fechada) && (
         <section className="card">
           <div className="form-header-row">
             <h2>Report da bateria</h2>
