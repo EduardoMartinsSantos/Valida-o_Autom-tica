@@ -21,16 +21,15 @@ const MAX_TEXTO = 20_000
 const MAX_PRINTS_POR_PASSO = 10
 
 // Só quem está validando mexe nos prints, e só em passos que existem na jornada
-// (na jornada extraordinária, em blocos de print salvos no rascunho).
+// ou em blocos de print salvos no rascunho (registros adicionais / jornada extraordinária).
 // Sem passoId (remoção pelo id do print), confere só a validação.
 async function exigirResponsavel(execucaoId, passoId, user) {
   const { rows } = await query(
     `select e.status, e.responsavel_email,
-            $2::text is null or case when j.extraordinaria
-              then exists (select 1 from jsonb_array_elements(coalesce(e.blocos, '[]')) b
-                           where b->>'id' = $2 and b->>'tipo' = 'print')
-              else exists (select 1 from jsonb_array_elements(j.passos) p where p->>'id' = $2)
-            end as passo_existe
+            $2::text is null
+            or exists (select 1 from jsonb_array_elements(coalesce(e.blocos, '[]')) b
+                       where b->>'id' = $2 and b->>'tipo' = 'print')
+            or exists (select 1 from jsonb_array_elements(j.passos) p where p->>'id' = $2) as passo_existe
      from validacao.execucoes e left join validacao.jornadas j on j.id = e.jornada_id
      where e.id = $1`,
     [execucaoId, passoId],
@@ -132,7 +131,8 @@ export async function obterBlocos(execucaoId) {
   }
 }
 
-// Salva o rascunho dos blocos e, no mesmo comando, apaga prints de blocos que saíram da lista.
+// Salva o rascunho dos blocos e, no mesmo comando, apaga prints de blocos que saíram da lista
+// (os prints dos passos da jornada ficam).
 export async function salvarBlocos(body, user) {
   const blocos = parseBlocos(body?.blocos)
   const comPrint = blocos.filter((b) => b.tipo === 'print').map((b) => b.id)
@@ -142,17 +142,18 @@ export async function salvarBlocos(body, user) {
          update validacao.execucoes e set blocos = $3
          from validacao.jornadas j
          where e.id = $1 and e.status = 'em_validacao' and e.responsavel_email = $2
-           and j.id = e.jornada_id and j.extraordinaria
-         returning e.id
+           and j.id = e.jornada_id
+         returning e.id, j.passos
        ),
        orfaos as (
          delete from validacao.execucao_prints p using salva s
          where p.execucao_id = s.id and not (p.passo_id = any($4::text[]))
+           and not exists (select 1 from jsonb_array_elements(s.passos) x where x->>'id' = p.passo_id)
        )
        select id from salva`,
       [body?.execucaoId, user.email, JSON.stringify(blocos), comPrint],
     )
-    if (!rows[0]) throw new HttpError(409, 'Esta validação extraordinária não está mais em andamento com você.')
+    if (!rows[0]) throw new HttpError(409, 'Esta validação não está mais em andamento com você.')
   } catch (err) {
     throw traduzErro(err)
   }

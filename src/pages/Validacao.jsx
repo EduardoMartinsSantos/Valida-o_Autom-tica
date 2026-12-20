@@ -259,11 +259,11 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
 
   const extraordinaria = jornada.extraordinaria
   const printsDe = (passoId) => prints[passoId] ?? []
+  const blocoFeito = (b) => (b.tipo === 'texto' ? Boolean(b.titulo?.trim()) : printsDe(b.id).length > 0)
   // Itens a cumprir: os passos da jornada ou, na extraordinária, os blocos montados por quem valida.
+  // Nas demais jornadas, os blocos são registros adicionais opcionais, depois dos passos.
   const itens = extraordinaria
-    ? blocos.map((b) => (b.tipo === 'texto'
-      ? { id: b.id, titulo: b.titulo?.trim() || 'Texto', feito: Boolean(b.titulo?.trim()) }
-      : { id: b.id, titulo: 'Print', feito: printsDe(b.id).length > 0 }))
+    ? blocos.map((b) => ({ id: b.id, titulo: b.tipo === 'texto' ? b.titulo?.trim() || 'Texto' : 'Print', feito: blocoFeito(b) }))
     : jornada.passos.map((p) => {
       // Marcado como não concluído: resolve o passo quando o motivo está preenchido.
       const naoConcluido = p.id in naoConcluidos
@@ -297,7 +297,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
     marcarEnvio(passoId, true)
     try {
       // O servidor só aceita print de bloco que já está no rascunho salvo.
-      if (extraordinaria) await rascunhoBlocos.esperar()
+      await rascunhoBlocos.esperar()
       for (const file of files) {
         const blob = await comprimirImagem(file)
         const { id } = await api('prints', {
@@ -387,16 +387,16 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
 
   // Conteúdo do PDF na ordem da tela; itens sem conteúdo ficam de fora (ex.: na visualização parcial).
   function itensDoPdf() {
-    if (extraordinaria) {
-      return blocos.flatMap((b) => {
-        if (b.tipo === 'texto') {
-          return b.titulo?.trim() ? [{ tipo: 'texto', titulo: b.titulo.trim(), texto: b.texto.trim() }] : []
-        }
-        return printsDe(b.id).map((p) => ({ tipo: 'print', blob: p.blob }))
-      })
-    }
+    const dosBlocos = blocos.flatMap((b) => {
+      if (b.tipo === 'texto') {
+        return b.titulo?.trim() ? [{ tipo: 'texto', titulo: b.titulo.trim(), texto: b.texto.trim() }] : []
+      }
+      return printsDe(b.id).map((p) => ({ tipo: 'print', blob: p.blob }))
+    })
+    if (extraordinaria) return dosBlocos
     // O título do passo vai só acima do primeiro print dele; o passo não concluído leva o motivo.
-    return jornada.passos.flatMap((p, i) => {
+    // Os registros adicionais vêm depois dos passos.
+    const dosPassos = jornada.passos.flatMap((p, i) => {
       const titulo = `${i + 1}. ${p.titulo}`
       if (p.id in naoConcluidos) {
         const motivo = naoConcluidos[p.id].trim()
@@ -404,6 +404,75 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
       }
       return printsDe(p.id).map((x, k) => ({ tipo: 'print', titulo: k === 0 ? titulo : undefined, blob: x.blob }))
     })
+    return [...dosPassos, ...dosBlocos]
+  }
+
+  // Blocos de texto e print; a numeração continua a partir de `inicio`.
+  function renderBlocos(inicio) {
+    return (
+      <>
+        {blocos.length > 0 && (
+          <ol className="validacao-passos">
+            {blocos.map((b, i) => {
+              const n = inicio + i + 1
+              return (
+                <li key={b.id} id={`passo-${b.id}`} className={blocoFeito(b) ? 'done' : ''}>
+                  <div className="validacao-passo-header">
+                    <span className="passo-num">{n}</span>
+                    {b.tipo === 'texto' ? (
+                      <input
+                        className="passo-titulo bloco-titulo"
+                        value={b.titulo ?? ''}
+                        maxLength={300}
+                        onChange={(e) => mudarTexto(b.id, 'titulo', e.target.value)}
+                        placeholder="Título"
+                        aria-label={`Título do registro ${n}`}
+                        autoFocus={blocoNovoRef.current === b.id}
+                      />
+                    ) : (
+                      <h3>Print</h3>
+                    )}
+                    <div className="passo-actions bloco-actions">
+                      <button type="button" className="icon-btn" onClick={() => moveBloco(i, -1)}
+                        disabled={i === 0} aria-label={`Mover registro ${n} para cima`}>↑</button>
+                      <button type="button" className="icon-btn" onClick={() => moveBloco(i, 1)}
+                        disabled={i === blocos.length - 1} aria-label={`Mover registro ${n} para baixo`}>↓</button>
+                      <button type="button" className="icon-btn" onClick={() => removeBloco(b, n)}
+                        disabled={Boolean(enviando[b.id])} aria-label={`Remover registro ${n}`}>×</button>
+                    </div>
+                  </div>
+                  {b.tipo === 'texto' ? (
+                    <textarea
+                      className="bloco-texto"
+                      rows={4}
+                      value={b.texto}
+                      maxLength={20000}
+                      onChange={(e) => mudarTexto(b.id, 'texto', e.target.value)}
+                      placeholder="Descrição"
+                      aria-label={`Descrição do registro ${n}`}
+                    />
+                  ) : (
+                    <PrintField
+                      numero={n}
+                      prints={printsDe(b.id)}
+                      enviando={Boolean(enviando[b.id])}
+                      onFiles={(files) => addPrints(b.id, files)}
+                      onRemove={(printId) => removePrint(b.id, printId)}
+                    />
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+        <div className="form-actions">
+          <button type="button" className="btn-limpar" onClick={() => addBloco('texto')}
+            disabled={blocos.length >= 100}>+ Texto</button>
+          <button type="button" className="btn-limpar" onClick={() => addBloco('print')}
+            disabled={blocos.length >= 100}>+ Print</button>
+        </div>
+      </>
+    )
   }
 
   // Abre o documento como ficará, sem concluir a validação.
@@ -486,63 +555,7 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
                 <p className="muted">
                   Adicione textos e prints conforme precisar, na ordem em que devem sair no documento.
                 </p>
-                {blocos.length > 0 && (
-                  <ol className="validacao-passos">
-                    {blocos.map((b, i) => (
-                      <li key={b.id} id={`passo-${b.id}`} className={itens[i].feito ? 'done' : ''}>
-                        <div className="validacao-passo-header">
-                          <span className="passo-num">{i + 1}</span>
-                          {b.tipo === 'texto' ? (
-                            <input
-                              className="passo-titulo bloco-titulo"
-                              value={b.titulo ?? ''}
-                              maxLength={300}
-                              onChange={(e) => mudarTexto(b.id, 'titulo', e.target.value)}
-                              placeholder="Título"
-                              aria-label={`Título do registro ${i + 1}`}
-                              autoFocus={blocoNovoRef.current === b.id}
-                            />
-                          ) : (
-                            <h3>Print</h3>
-                          )}
-                          <div className="passo-actions bloco-actions">
-                            <button type="button" className="icon-btn" onClick={() => moveBloco(i, -1)}
-                              disabled={i === 0} aria-label={`Mover registro ${i + 1} para cima`}>↑</button>
-                            <button type="button" className="icon-btn" onClick={() => moveBloco(i, 1)}
-                              disabled={i === blocos.length - 1} aria-label={`Mover registro ${i + 1} para baixo`}>↓</button>
-                            <button type="button" className="icon-btn" onClick={() => removeBloco(b, i + 1)}
-                              disabled={Boolean(enviando[b.id])} aria-label={`Remover registro ${i + 1}`}>×</button>
-                          </div>
-                        </div>
-                        {b.tipo === 'texto' ? (
-                          <textarea
-                            className="bloco-texto"
-                            rows={4}
-                            value={b.texto}
-                            maxLength={20000}
-                            onChange={(e) => mudarTexto(b.id, 'texto', e.target.value)}
-                            placeholder="Descrição"
-                            aria-label={`Descrição do registro ${i + 1}`}
-                          />
-                        ) : (
-                          <PrintField
-                            numero={i + 1}
-                            prints={printsDe(b.id)}
-                            enviando={Boolean(enviando[b.id])}
-                            onFiles={(files) => addPrints(b.id, files)}
-                            onRemove={(printId) => removePrint(b.id, printId)}
-                          />
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-                <div className="form-actions">
-                  <button type="button" className="btn-limpar" onClick={() => addBloco('texto')}
-                    disabled={blocos.length >= 100}>+ Texto</button>
-                  <button type="button" className="btn-limpar" onClick={() => addBloco('print')}
-                    disabled={blocos.length >= 100}>+ Print</button>
-                </div>
+                {renderBlocos(0)}
               </>
             ) : (
               <ol className="validacao-passos">
@@ -600,6 +613,16 @@ export default function Validacao({ bateriaId, jornadaId, execucaoId, user, work
                 </li>
               ))}
             </ol>
+            )}
+
+            {!extraordinaria && (
+              <div className="registros-adicionais">
+                <h3>Registros adicionais</h3>
+                <p className="muted">
+                  Opcional: textos e prints extras, que saem no documento depois dos passos.
+                </p>
+                {renderBlocos(jornada.passos.length)}
+              </div>
             )}
 
             <div className="form-actions">
